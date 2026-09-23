@@ -1,8 +1,6 @@
-import { FormsModule } from '@angular/forms';
-import { Component, OnInit } from '@angular/core';
-import Typewriter from 'typewriter-effect/dist/core'; // Import the library
+import { FormsModule, NgForm } from '@angular/forms';
+import { Component } from '@angular/core';
 import { ApiService } from '../../../service/api.service';
-import { JsonPipe } from '@angular/common'; // Import JsonPipe
 @Component({
   selector: 'app-homepage',
   standalone: true,
@@ -17,15 +15,23 @@ export class HomepageComponent {
     message: ''
   };
   isLoading = false;
+  feedback = '';
+  readonly year = new Date().getFullYear();
   
   constructor(private apiService: ApiService) {}
 
-  async onSubmit() {
+  async onSubmit(form: NgForm) {
+    if (form.invalid || this.isLoading) return;
+    this.isLoading = true;
+    this.feedback = '';
     try {
       await this.apiService.callApi(this.formData);
-      this.formData = { name: '', email: '', message: '' };
-    } catch (error) {
-      console.error('Error:', error);
+      form.resetForm({ name: '', email: '', message: '' });
+      this.feedback = 'Thanks! Your message has been sent.';
+    } catch {
+      this.feedback = 'Your message could not be sent. Please try again or use the email link.';
+    } finally {
+      this.isLoading = false;
     }
   }
 }
