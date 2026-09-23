@@ -8,7 +8,7 @@ import { JsonPipe } from '@angular/common'; // Import JsonPipe
   standalone: true,
   imports: [FormsModule],
   templateUrl: './homepage.component.html',
-  styleUrls: ['./homepage.component.css']
+  styleUrls: ['./homepage.component.scss']
 })
 export class HomepageComponent {
   formData = {

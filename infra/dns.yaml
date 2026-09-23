@@ -1,0 +1,32 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Public website DNS managed independently so site updates cannot replace its delegation.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+Parameters:
+  DomainName:
+    Type: String
+    Default: birajtiwari.com
+    AllowedPattern: '^[a-z0-9][a-z0-9.-]+[a-z0-9]$'
+Resources:
+  HostedZone:
+    Type: AWS::Route53::HostedZone
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Separate DNS lifetime from website deployments.
+        must:
+          - Registrar delegation must match the nameservers of this zone.
+          - Preserve the zone and any non-website records during site updates.
+    Properties:
+      Name: !Ref DomainName
+      HostedZoneConfig:
+        Comment: Public website DNS
+Outputs:
+  HostedZoneId:
+    Description: Zone used for certificate validation and website aliases.
+    Value: !Ref HostedZone
+  NameServers:
+    Description: Set these four nameservers at the domain registrar.
+    Value: !Join [',', !GetAtt HostedZone.NameServers]

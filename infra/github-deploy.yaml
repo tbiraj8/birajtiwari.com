@@ -1,0 +1,64 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: GitHub deployment identity restricted to the repository main branch and website resources.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+Parameters:
+  GitHubSubject:
+    Type: String
+    Description: Exact OIDC subject for this repository main branch.
+    AllowedPattern: '^repo:[^:]+:ref:refs/heads/main$'
+  OidcProviderArn:
+    Type: String
+    Description: Existing GitHub OIDC provider in this AWS account.
+    AllowedPattern: '^arn:aws:iam::[0-9]{12}:oidc-provider/token.actions.githubusercontent.com$'
+  BucketName:
+    Type: String
+    AllowedPattern: '^[a-z0-9][a-z0-9.-]+[a-z0-9]$'
+  DistributionId:
+    Type: String
+    AllowedPattern: '^[A-Z0-9]+$'
+Resources:
+  DeployRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Short-lived GitHub credentials publish files without granting infrastructure or IAM administration.
+        must:
+          - Require exact repository main-branch subject and sts.amazonaws.com audience.
+          - Scope access to one website bucket and distribution.
+          - Infrastructure changes are applied separately by an authenticated operator.
+    Properties:
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref OidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref GitHubSubject
+      Policies:
+        - PolicyName: PublishWebsite
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ListWebsiteBucket
+                Effect: Allow
+                Action: [s3:ListBucket, s3:GetBucketLocation]
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${BucketName}'
+              - Sid: PublishWebsiteObjects
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${BucketName}/*'
+              - Sid: RefreshWebsiteCache
+                Effect: Allow
+                Action: [cloudfront:CreateInvalidation, cloudfront:GetInvalidation]
+                Resource: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${DistributionId}'
+Outputs:
+  DeployRoleArn:
+    Description: Set this as the GitHub repository variable AWS_ROLE_ARN.
+    Value: !GetAtt DeployRole.Arn

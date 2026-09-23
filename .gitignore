@@ -9,3 +9,8 @@ coverage/
 environment.*.ts
 /e2e/
 .angular/
+.venv/
+.tools/
+.env
+.env.*
+!.env.example

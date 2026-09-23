@@ -1,0 +1,32 @@
+# Project security invariants. Run with cfn-guard 3.2.1.
+let buckets = Resources.*[ Type == 'AWS::S3::Bucket' ]
+rule private_encrypted_versioned_buckets when %buckets !empty {
+  %buckets {
+    DeletionPolicy == 'Retain'
+    UpdateReplacePolicy == 'Retain'
+    Properties.PublicAccessBlockConfiguration {
+      BlockPublicAcls == true
+      BlockPublicPolicy == true
+      IgnorePublicAcls == true
+      RestrictPublicBuckets == true
+    }
+    Properties.BucketEncryption.ServerSideEncryptionConfiguration !empty
+    Properties.VersioningConfiguration.Status == 'Enabled'
+  }
+}
+let distributions = Resources.*[ Type == 'AWS::CloudFront::Distribution' ]
+rule https_only when %distributions !empty {
+  %distributions.Properties.DistributionConfig {
+    DefaultCacheBehavior.ViewerProtocolPolicy == 'redirect-to-https'
+    ViewerCertificate.MinimumProtocolVersion == 'TLSv1.2_2021'
+    Origins.*.OriginAccessControlId exists
+  }
+}
+let roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+rule github_oidc_restricted when %roles !empty {
+  %roles.Properties.AssumeRolePolicyDocument.Statement.* {
+    Action == 'sts:AssumeRoleWithWebIdentity'
+    Condition.StringEquals.'token.actions.githubusercontent.com:aud' == 'sts.amazonaws.com'
+    Condition.StringEquals.'token.actions.githubusercontent.com:sub' exists
+  }
+}

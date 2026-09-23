@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${SITE_BUCKET:?Set SITE_BUCKET to the website stack bucket output}"
+: "${CLOUDFRONT_DISTRIBUTION_ID:?Set CLOUDFRONT_DISTRIBUTION_ID to the website stack distribution output}"
+
+site_output="dist/client/browser"
+test -s "$site_output/index.html"
+test -s "$site_output/favicon.ico"
+
+# Assets first; preserve older bundles for browsers with the previous page open.
+aws s3 sync "$site_output/" "s3://$SITE_BUCKET/" \
+  --exclude index.html --cache-control 'public,max-age=300' --only-show-errors
+
+# Entry point last, after every referenced bundle has been uploaded.
+aws s3 cp "$site_output/index.html" "s3://$SITE_BUCKET/index.html" \
+  --content-type 'text/html; charset=utf-8' \
+  --cache-control 'no-cache,max-age=0,must-revalidate' --only-show-errors
+
+invalidation_id="$(aws cloudfront create-invalidation \
+  --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --paths '/*' \
+  --query Invalidation.Id --output text)"
+aws cloudfront wait invalidation-completed \
+  --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --id "$invalidation_id"
+
+curl --fail --silent --show-error --retry 6 --retry-delay 10 --retry-all-errors \
+  --max-time 20 --output /dev/null https://www.birajtiwari.com/
+printf 'Deployed https://www.birajtiwari.com/\n'
