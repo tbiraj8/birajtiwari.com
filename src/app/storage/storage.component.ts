@@ -56,7 +56,10 @@ export class StorageComponent implements OnInit, OnDestroy {
     this.busy = true;
     this.error = '';
     try { await task(); }
-    catch (err) { this.error = err instanceof Error ? err.message : 'Please retry.'; }
+    catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      this.error = err instanceof Error ? err.message : 'Please retry.';
+    }
     finally { this.busy = false; this.progress = ''; }
   }
 

@@ -86,7 +86,13 @@ export class Drive {
       headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ action, ...fields })
     });
-    if (response.status === 401 || response.status === 403) this.logout();
+    if (response.status === 401 || response.status === 403) {
+      // Logout cancels the response body, so handle authorization from the status alone.
+      this.logout();
+      throw new Error(response.status === 403
+        ? 'You are not authorized to access File Storage. Please contact the site owner for access.'
+        : 'You are not authorized to access File Storage. Please sign in again or contact the site owner for access.');
+    }
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Please sign in again or retry.');
     if (result.url && new URL(result.url).origin !== this.bucket) throw new Error('Unexpected storage URL.');
