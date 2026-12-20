@@ -1,0 +1,163 @@
+<header>
+  <a href="/" class="brand" aria-label="Biraj Tiwari home">biraj<span>.</span></a>
+  <div class="title">File Storage</div>
+  @if (data) {
+    <span class="account">{{ data.email }}</span>
+    <button (click)="logout()">Sign out</button>
+  } @else {
+    <a href="/">Back to portfolio</a>
+  }
+</header>
+
+<section class="login" [hidden]="data">
+  <div class="welcome">
+    <div class="art" aria-hidden="true">
+      <i class="fas fa-folder"></i><i class="fas fa-file-image"></i>
+      <i class="fas fa-file-lines"></i><i class="fas fa-lock"></i>
+    </div>
+    <h1>Private file storage</h1>
+    <p>Sign in with an approved Gmail address to access your files and folders.</p>
+    <div #google class="google"></div>
+    @if (busy) { <p role="status">Connecting…</p> }
+    @if (error) { <div class="notice" role="alert">{{ error }}</div> }
+    <small>Only you and the site administrator can view your files.</small>
+  </div>
+</section>
+
+@if (data) {
+  <main [attr.aria-busy]="busy">
+    <aside>
+      <nav aria-label="Storage">
+        <button [class.current]="panel === 'files' && mine" (click)="show('files')"><i class="fas fa-hard-drive"></i> My files</button>
+        <button [class.current]="panel === 'bin' && mine" (click)="show('bin')"><i class="fas fa-trash-can"></i> Recycle bin</button>
+        @if (data.admin) {
+          <button [class.current]="panel === 'people' || !mine" (click)="show('people')"><i class="fas fa-users"></i> Access</button>
+        }
+      </nav>
+      @if (panel !== 'people') {
+        <small><i class="fas fa-cloud"></i> {{ size(data.bytes) }} used (including bin)</small>
+      }
+    </aside>
+    <section class="drive" [class.drag]="drag && editable" (dragover)="$event.preventDefault(); drag = true"
+      (dragleave)="drag = false" (drop)="drop($event)">
+      @if (panel === 'people') {
+        <h1>Manage access</h1>
+        <p>Approve a Gmail address to give someone their own private drive. Revoking access keeps their files.</p>
+        <form (ngSubmit)="approve(invite)" class="bar">
+          <input name="email" [(ngModel)]="invite" type="email" required placeholder="Gmail address" aria-label="Gmail address">
+          <button class="primary" [disabled]="busy || !invite.trim()">Approve</button>
+        </form>
+        @for (member of members; track member.email) {
+          <div class="bar member">
+            <strong>{{ member.email }}</strong>
+            <small>{{ member.enabled ? 'Approved' : 'Revoked' }}</small>
+            <button (click)="show('files', member.email)">View files</button>
+            @if (member.enabled) {
+              <button (click)="ask('Revoke access', undefined, member.email)">Revoke</button>
+            } @else {
+              <button (click)="approve(member.email)">Approve again</button>
+            }
+          </div>
+        } @empty { <p>No other accounts have been approved.</p> }
+      } @else {
+        <div class="bar">
+          <input type="search" [(ngModel)]="search" aria-label="Search files" placeholder="Search files and folders">
+          <button (click)="refresh()" title="Refresh" aria-label="Refresh"><i class="fas fa-rotate-right"></i></button>
+          <button (click)="grid = !grid" [title]="grid ? 'List view' : 'Grid view'" [attr.aria-label]="grid ? 'List view' : 'Grid view'">
+            <i class="fas" [class.fa-list]="grid" [class.fa-table-cells-large]="!grid"></i>
+          </button>
+        </div>
+        <div class="bar crumbs">
+          @if (!mine) {
+            <button (click)="show('people')">Access</button> / {{ data.owner }} · Read only
+            <button (click)="show(panel === 'files' ? 'bin' : 'files', data.owner)">{{ panel === 'files' ? 'Recycle bin' : 'Files' }}</button>
+          }
+          <h1><button (click)="reset(panel)">{{ panel === 'bin' ? 'Recycle bin' : mine ? 'My files' : 'Files' }}</button></h1>
+          @if (!search) {
+            @for (folder of path(parent); track folder.id) {
+              / <button (click)="reset('files', folder.id)">{{ folder.name }}</button>
+            }
+          }
+        </div>
+        @if (editable) {
+          <div class="bar tools">
+            <input hidden #files type="file" multiple (change)="upload(files.files); files.value = ''">
+            <input hidden #folders type="file" multiple webkitdirectory (change)="upload(folders.files); folders.value = ''">
+            <button class="primary" (click)="files.click()" [disabled]="busy"><i class="fas fa-arrow-up-from-bracket"></i> Upload files</button>
+            <button (click)="folders.click()" [disabled]="busy">Upload folder</button>
+            <button (click)="ask('New folder')" [disabled]="busy"><i class="fas fa-plus"></i> New folder</button>
+          </div>
+        }
+        @if (panel === 'bin') { <p>Items are permanently deleted after 30 days.</p> }
+        <div [class.grid]="grid">
+          @for (item of entries; track item.id) {
+            <article>
+              <button class="name" [disabled]="panel === 'bin' || busy" (click)="open(item)" [title]="item.name">
+                <i [class]="'fas fa-' + icon(item)"></i><span>{{ item.name }}</span>
+              </button>
+              <small>{{ item.expires ? 'Expires ' : '' }}{{ (item.expires || item.modified) * 1000 | date:'mediumDate' }}
+                {{ item.kind === 'file' ? ' · ' + size(item.size) : '' }}</small>
+              <div class="actions">
+                @if (item.expires) {
+                  @if (mine) { <button (click)="mutate('restore', { id: item.id })" [disabled]="busy">Restore</button> }
+                } @else {
+                  @if (item.kind === 'file') {
+                    <button (click)="download(item)" title="Download" [attr.aria-label]="'Download ' + item.name"><i class="fas fa-download"></i></button>
+                  }
+                  @if (editable) {
+                    <button (click)="ask('Rename', item)" title="Rename" [attr.aria-label]="'Rename ' + item.name"><i class="fas fa-pen"></i></button>
+                    <button (click)="ask('Move', item)" title="Move" [attr.aria-label]="'Move ' + item.name"><i class="fas fa-folder-open"></i></button>
+                    <button (click)="ask('Move to bin', item)" title="Move to bin" [attr.aria-label]="'Move to bin ' + item.name"><i class="fas fa-trash-can"></i></button>
+                  }
+                }
+              </div>
+            </article>
+          } @empty {
+            <div class="empty">
+              <i class="fas fa-folder-open"></i>
+              <h2>{{ search ? 'No matches' : panel === 'bin' ? 'Your recycle bin is empty' : 'No files here yet' }}</h2>
+              @if (editable && !search) { <p>Drop files here or use Upload files. Up to 5 GB per file.</p> }
+            </div>
+          }
+        </div>
+      }
+      @if (busy) { <div class="status" role="status">{{ progress || 'Working…' }}</div> }
+      @if (error && !action) { <div class="notice" role="alert">{{ error }}</div> }
+    </section>
+  </main>
+}
+<dialog #modal (cancel)="close()" [class.viewer]="preview" aria-labelledby="modal-title">
+  <h2 id="modal-title">{{ preview ? selected?.name : action }}</h2>
+  @if (preview && selected) {
+    @if (preview.pdf) {
+      <iframe [src]="preview.pdf" title="PDF preview"></iframe>
+    } @else if (preview.mime.startsWith('image/')) {
+      <img [src]="preview.url" [alt]="selected.name">
+    } @else if (preview.mime.startsWith('video/')) {
+      <video controls [src]="preview.url"></video>
+    } @else if (preview.mime.startsWith('audio/')) {
+      <audio controls [src]="preview.url"></audio>
+    } @else {
+      <a [href]="preview.url" target="_blank" rel="noopener noreferrer">View text in a new tab</a>
+    }
+    <div class="bar"><button (click)="close()">Close</button><button class="primary" (click)="download(selected)">Download</button></div>
+  } @else {
+    <form (ngSubmit)="confirm()">
+      @switch (action) {
+        @case ('Revoke access') { <p>Revoke access for {{ revoke }}? Their files will be kept.</p> }
+        @case ('Move to bin') { <p>Move “{{ selected?.name }}”{{ selected?.kind === 'folder' ? ' and its contents' : '' }} to the recycle bin for 30 days?</p> }
+        @case ('Move') {
+          <select name="folder" aria-label="Destination" [(ngModel)]="value">
+            <option value="">My files</option>
+            @for (folder of destinations; track folder.id) { <option [value]="folder.id">{{ folder.name }}</option> }
+          </select>
+        }
+        @default { <input name="name" aria-label="Name" [(ngModel)]="value" maxlength="255" required> }
+      }
+      <div class="bar"><button type="button" (click)="close()">Cancel</button>
+        <button class="primary" [disabled]="busy || ((action === 'Rename' || action === 'New folder') && !value.trim())">{{ action === 'New folder' ? 'Create' : action }}</button>
+      </div>
+    </form>
+  }
+  @if (error) { <div class="notice" role="alert">{{ error }}</div> }
+</dialog>

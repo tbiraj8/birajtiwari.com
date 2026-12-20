@@ -14,3 +14,6 @@ environment.*.ts
 .env
 .env.*
 !.env.example
+
+__pycache__/
+.venv-drive/

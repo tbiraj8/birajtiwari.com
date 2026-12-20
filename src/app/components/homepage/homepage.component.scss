@@ -69,5 +69,10 @@ textarea { resize:vertical; }
 .skip-link:focus { top:12px; }
 @media (max-width:1000px) { .hero { gap:36px; } .page-width,.site-header { width:calc(100% - 48px); } .contact-section { gap:35px; padding:32px; } .experience-row { grid-template-columns:.8fr 1fr 1.4fr; gap:20px; } }
 @media (max-width:700px) { .site-header { min-height:84px; } nav { gap:16px; font-size:.8rem; } .nav-contact { padding:8px 12px; } .nav-contact span { display:none; } .hero { grid-template-columns:1fr; padding-block:48px; gap:44px; } h1 { font-size:clamp(2.7rem,10vw,4.3rem); } .portrait { max-width:380px; width:calc(100% - 14px); margin-inline:auto; transform:none; } .hero-disciplines { margin-top:32px; } .section { padding-block:48px; } .about-section { grid-template-columns:1fr; gap:8px; } .section-heading > p { display:none; } .experience-row { grid-template-columns:1fr; gap:12px; } .role-meta { display:flex; gap:18px; align-items:center; } .role-meta p,.company-index { margin:0; } .skills-grid { grid-template-columns:1fr; } .skill-card { padding:24px; } .skill-symbol { margin-bottom:20px; } .contact-section { grid-template-columns:1fr; padding:26px; gap:30px; margin-bottom:40px; } .form-row { grid-template-columns:1fr; gap:0; } .site-footer { gap:18px; } .site-footer .wordmark { display:none; } }
-@media (max-width:400px) { nav > a:first-child { display:none; } .hero-actions { gap:18px; } }
+@media (max-width:540px) {
+  .site-header { flex-direction:column; padding-block:14px; gap:10px; }
+  nav { width:100%; justify-content:space-between; gap:6px; font-size:clamp(.67rem, 3vw, .8rem); }
+  .nav-contact { padding:7px 8px; }
+}
+@media (max-width:400px) { .hero-actions { gap:18px; } }
 @media (prefers-reduced-motion:reduce) { .button { transition:none; } }

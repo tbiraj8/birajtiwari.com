@@ -10,6 +10,18 @@ Parameters:
     AllowedPattern: '^[a-z0-9][a-z0-9.-]+[a-z0-9]$'
   HostedZoneId:
     Type: AWS::Route53::HostedZone::Id
+  StorageApiId:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([a-z0-9]+)?$'
+  StorageBucket:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([a-z0-9-]+)?$'
+Conditions:
+  StorageEnabled: !And
+    - !Not [!Equals [!Ref StorageApiId, '']]
+    - !Not [!Equals [!Ref StorageBucket, '']]
 Resources:
   SiteBucket:
     Type: AWS::S3::Bucket
@@ -112,6 +124,10 @@ Resources:
         }
   SecurityHeaders:
     Type: AWS::CloudFront::ResponseHeadersPolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Allow Google sign-in and direct private transfers only when configured.
+        must: [Restrict storage origins to the dedicated API and bucket]
     Properties:
       ResponseHeadersPolicyConfig:
         Name: !Sub '${AWS::StackName}-security'
@@ -128,7 +144,10 @@ Resources:
             AccessControlMaxAgeSec: 31536000
             Override: true
           ContentSecurityPolicy:
-            ContentSecurityPolicy: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; img-src 'self' data:; connect-src 'self' https://dh5yl59v4a.execute-api.us-east-1.amazonaws.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests"
+            ContentSecurityPolicy: !If
+              - StorageEnabled
+              - !Sub "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; img-src 'self' data: https://${StorageBucket}.s3.us-east-1.amazonaws.com; media-src https://${StorageBucket}.s3.us-east-1.amazonaws.com; frame-src https://accounts.google.com/gsi/ https://${StorageBucket}.s3.us-east-1.amazonaws.com; connect-src 'self' https://accounts.google.com/gsi/ https://${StorageApiId}.execute-api.us-east-1.amazonaws.com https://${StorageBucket}.s3.us-east-1.amazonaws.com https://dh5yl59v4a.execute-api.us-east-1.amazonaws.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests"
+              - "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; img-src 'self' data:; connect-src 'self' https://dh5yl59v4a.execute-api.us-east-1.amazonaws.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests"
             Override: true
   Distribution:
     Type: AWS::CloudFront::Distribution

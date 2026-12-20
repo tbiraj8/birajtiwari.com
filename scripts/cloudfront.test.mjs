@@ -22,7 +22,7 @@ test('apex redirects to HTTPS www with path and repeated query values', () => {
     'https://www.birajtiwari.com/projects?tag=aws&tag=web&next=%2Fabout%3Fx%3D1');
 });
 test('www homepage and client routes serve Angular', () => {
-  for (const path of ['/', '/projects', '/projects/']) {
+  for (const path of ['/', '/storage', '/storage/', '/projects', '/projects/']) {
     assert.equal(handle('www.birajtiwari.com', path).uri, '/index.html');
   }
 });

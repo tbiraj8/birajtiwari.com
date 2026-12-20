@@ -106,3 +106,8 @@ logs; add those if operational needs require them.
 The existing contact form uses a separately managed API Gateway endpoint in
 `src/service/api.service.ts`. Its backend is outside the hosting stacks. If that
 endpoint changes, update the CloudFront CSP `connect-src` directive as well.
+
+## Private file storage
+
+See [File Storage setup and operations](storage/README.md) for Google sign-in,
+the separate private storage stack, CloudFront configuration and tests.

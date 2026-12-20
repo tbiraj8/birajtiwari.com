@@ -3,5 +3,10 @@ import { HomepageComponent } from './components/homepage/homepage.component';
 
 export const routes: Routes = [
   { path: '', component: HomepageComponent },
+  {
+    path: 'storage',
+    title: 'File Storage | Biraj Tiwari',
+    loadComponent: () => import('./storage/storage.component').then(m => m.StorageComponent)
+  },
   { path: '**', redirectTo: '' }
 ];

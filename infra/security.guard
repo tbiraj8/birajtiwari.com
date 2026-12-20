@@ -22,11 +22,29 @@ rule https_only when %distributions !empty {
     Origins.*.OriginAccessControlId exists
   }
 }
-let roles = Resources.*[ Type == 'AWS::IAM::Role' ]
+let roles = Resources.*[ Type == 'AWS::IAM::Role' Properties.AssumeRolePolicyDocument.Statement.*.Principal.Service !exists ]
 rule github_oidc_restricted when %roles !empty {
   %roles.Properties.AssumeRolePolicyDocument.Statement.* {
     Action == 'sts:AssumeRoleWithWebIdentity'
     Condition.StringEquals.'token.actions.githubusercontent.com:aud' == 'sts.amazonaws.com'
     Condition.StringEquals.'token.actions.githubusercontent.com:sub' exists
+  }
+}
+
+let routes = Resources.*[ Type == 'AWS::ApiGatewayV2::Route' ]
+rule authenticated_storage when %routes !empty {
+  %routes.Properties {
+    AuthorizationType == 'JWT'
+    AuthorizerId exists
+  }
+}
+
+let service_roles = Resources.*[ Type == 'AWS::IAM::Role' Properties.AssumeRolePolicyDocument.Statement.*.Principal.Service exists ]
+rule storage_lambda_trust when %service_roles !empty {
+  %service_roles.Properties.AssumeRolePolicyDocument.Statement.* {
+    Action == 'sts:AssumeRole'
+    Principal.Service == 'lambda.amazonaws.com'
+    Principal.AWS !exists
+    Principal.Federated !exists
   }
 }

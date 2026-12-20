@@ -1,0 +1,246 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Invite-only Google file storage isolated from the portfolio origin. Render with storage/render.py.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+Parameters:
+  GoogleClientId:
+    Type: String
+    AllowedPattern: '^[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$'
+  AdminEmail:
+    Type: String
+    Default: tiwaribiraj8@gmail.com
+    AllowedPattern: '^[a-z0-9.]+@gmail\.com$'
+  DomainName:
+    Type: String
+    Default: birajtiwari.com
+    AllowedPattern: '^[a-z0-9][a-z0-9.-]+[a-z0-9]$'
+Resources:
+  Files:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Private user uploads bypass the portfolio distribution.
+        must: [Keep all public access blocked, Pin reads to the completed version]
+    Properties:
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      VersioningConfiguration: {Status: Enabled}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: [!Sub 'https://www.${DomainName}']
+            AllowedMethods: [GET, HEAD, PUT]
+            AllowedHeaders: [Content-Type, If-None-Match, Range]
+            MaxAge: 300
+  TransportPolicy:
+    Type: AWS::S3::BucketPolicy
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Require encrypted transport for signed file operations.
+        must: [Deny HTTP on both object and bucket paths]
+    Properties:
+      Bucket: !Ref Files
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Files.Arn, !Sub '${Files.Arn}/*']
+            Condition:
+              Bool: {aws:SecureTransport: 'false'}
+  Catalog:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Allowlist and per-owner file hierarchy with atomic revision checks.
+        must: [Keep user records separate from drive partitions]
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: id, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: id, KeyType: RANGE}
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Retain operational errors for diagnosis.
+        must: [Never log credentials or signed links]
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-drive'
+      RetentionInDays: 14
+  DriveRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: API and scheduled cleanup share scoped storage access.
+        must: [No website bucket access, No bucket administration]
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: Drive
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:UpdateItem, dynamodb:PutItem, dynamodb:DeleteItem]
+                Resource: !GetAtt Catalog.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:DeleteObjectVersion]
+                Resource: !Sub '${Files.Arn}/files/*'
+              - Effect: Allow
+                Action: s3:ListBucketVersions
+                Resource: !GetAtt Files.Arn
+                Condition:
+                  StringLike: {s3:prefix: 'files/*'}
+  Drive:
+    Type: AWS::Lambda::Function
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Authorize each operation and sign bounded transfers directly to S3.
+        must: [Only trust validated gateway claims, Never proxy file data]
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-drive'
+      Runtime: python3.13
+      Handler: index.handler
+      Role: !GetAtt DriveRole.Arn
+      Timeout: 300
+      MemorySize: 512
+      Environment:
+        Variables:
+          BUCKET: !Ref Files
+          TABLE: !Ref Catalog
+          ADMIN: !Ref AdminEmail
+          CLIENT_ID: !Ref GoogleClientId
+      Code:
+        ZipFile: |
+          # INSERT_STORAGE_HANDLER
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Browser metadata requests use a dedicated API.
+        must: [Allow only the canonical website origin for CORS]
+    Properties:
+      Name: !Sub '${AWS::StackName}-api'
+      ProtocolType: HTTP
+      CorsConfiguration:
+        AllowMethods: [POST]
+        AllowHeaders: [authorization, content-type]
+        AllowOrigins: [!Sub 'https://www.${DomainName}']
+  Google:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Validate Google signatures and token expiry before calling the drive.
+        must: [Accept only the dedicated web client audience]
+    Properties:
+      ApiId: !Ref Api
+      Name: Google
+      AuthorizerType: JWT
+      IdentitySource: ['$request.header.Authorization']
+      JwtConfiguration:
+        Issuer: https://accounts.google.com
+        Audience: [!Ref GoogleClientId]
+  Integration:
+    Type: AWS::ApiGatewayV2::Integration
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Pass the verified identity separately from the untrusted JSON body.
+        must: [Use HTTP API payload version 2]
+    Properties:
+      ApiId: !Ref Api
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt Drive.Arn
+      PayloadFormatVersion: '2.0'
+  Route:
+    Type: AWS::ApiGatewayV2::Route
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Single authenticated entry point for all drive actions.
+        must: [Require the Google JWT authorizer]
+    Properties:
+      ApiId: !Ref Api
+      RouteKey: POST /drive
+      AuthorizationType: JWT
+      AuthorizerId: !Ref Google
+      Target: !Sub 'integrations/${Integration}'
+  Stage:
+    Type: AWS::ApiGatewayV2::Stage
+    DependsOn: Route
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Publish the authenticated route with request throttling.
+        must: [Keep the default stage URL stable]
+    Properties:
+      ApiId: !Ref Api
+      StageName: '$default'
+      AutoDeploy: true
+      DefaultRouteSettings: {ThrottlingBurstLimit: 30, ThrottlingRateLimit: 15}
+  Invoke:
+    Type: AWS::Lambda::Permission
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Allow only this API route to invoke the drive over HTTP.
+        must: [Restrict to the API and account]
+    Properties:
+      FunctionName: !Ref Drive
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*/POST/drive'
+  Cleanup:
+    Type: AWS::Events::Rule
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Reclaim expired trash and abandoned uploads.
+        must: [Keep the original scheduled event envelope]
+    Properties:
+      ScheduleExpression: rate(1 day)
+      Targets: [{Arn: !GetAtt Drive.Arn, Id: Purge}]
+  CleanupInvoke:
+    Type: AWS::Lambda::Permission
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Enable scheduled cleanup separately from web requests.
+        must: [Scope permission to this rule]
+    Properties:
+      FunctionName: !Ref Drive
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !GetAtt Cleanup.Arn
+Outputs:
+  StorageBucket:
+    Value: !Ref Files
+  StorageApiId:
+    Value: !Ref Api
+  GoogleClientId:
+    Value: !Ref GoogleClientId
+  BrowserConfig:
+    Description: Public browser settings for public/storage.json.
+    Value: !Sub '{"apiId":"${Api}","bucket":"${Files}","clientId":"${GoogleClientId}"}'
