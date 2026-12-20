@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Drive } from './drive';
 import { StorageComponent } from './storage.component';
 
-describe('File Storage sign-in errors', () => {
+describe('File Storage', () => {
   async function setup() {
     spyOn(Drive.prototype, 'init').and.resolveTo();
     const fixture = TestBed.createComponent(StorageComponent);
@@ -38,5 +38,29 @@ describe('File Storage sign-in errors', () => {
     await run.calls.mostRecent().returnValue;
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('previews Apple edits as plain text using the selected owner and a bounded request', async () => {
+    const { fixture, run } = await setup();
+    const owner = 'member@gmail.com';
+    fixture.componentInstance.data = {
+      admin: true, email: 'admin@gmail.com', owner, more: false, revision: 1, bytes: 100,
+      items: [{ name: 'Edit.AAE', kind: 'file', id: '123', parent: '', modified: 1, size: 100 }]
+    };
+    const signing = spyOn(Drive.prototype, 'call').and.resolveTo({ url: '/sample' });
+    const request = spyOn(window, 'fetch').and.resolveTo(new Response('<plist><img src="private"></plist>'));
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('button[aria-label="Preview Edit.AAE"]').click();
+    await run.calls.mostRecent().returnValue;
+    fixture.detectChanges();
+
+    expect(signing).toHaveBeenCalledWith('download', { id: '123', owner });
+    expect(request.calls.mostRecent().args[1]?.headers).toEqual({ Range: 'bytes=0-131071' });
+    const dialog = fixture.nativeElement.querySelector('dialog');
+    expect(dialog.querySelector('pre').textContent).toContain('<img src="private">');
+    expect(dialog.querySelector('img')).toBeNull();
+    expect(dialog.textContent).toContain('Download');
+    fixture.componentInstance.close();
+    expect(dialog.open).toBeFalse();
   });
 });

@@ -1,8 +1,9 @@
 import { Component, ElementRef, NgZone, ViewChild, inject, OnInit, OnDestroy } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { DomSanitizer } from '@angular/platform-browser';
 import { Drive, Entry, Listing, Member } from './drive';
+import { inlineExtensions, localPreview, Preview } from './preview';
 
 type Panel = 'files' | 'bin' | 'people';
 type Action = 'New folder' | 'Rename' | 'Move' | 'Move to bin' | 'Revoke access' | 'Preview';
@@ -41,7 +42,8 @@ export class StorageComponent implements OnInit, OnDestroy {
   selected?: Entry;
   revoke = '';
   value = '';
-  preview?: { url: string; mime: string; pdf?: SafeResourceUrl };
+  preview?: Preview;
+  private previewRequest?: AbortController;
 
   ngOnInit() {
     void this.run(() => this.drive.init(this.google.nativeElement, () =>
@@ -98,7 +100,7 @@ export class StorageComponent implements OnInit, OnDestroy {
   icon(entry: Entry) {
     if (entry.kind === 'folder') return 'folder';
     const ext = entry.name.split('.').pop()?.toLowerCase() || '';
-    if (['jpg','jpeg','png','webp','gif'].includes(ext)) return 'file-image';
+    if (['jpg','jpeg','png','webp','gif','heic','heif','hif','dng','tif','tiff'].includes(ext)) return 'file-image';
     if (['mp4','webm','mov'].includes(ext)) return 'file-video';
     if (['mp3','wav','m4a'].includes(ext)) return 'file-audio';
     if (ext === 'pdf') return 'file-pdf';
@@ -148,6 +150,8 @@ export class StorageComponent implements OnInit, OnDestroy {
   }
 
   close() {
+    this.previewRequest?.abort();
+    this.previewRequest = undefined;
     this.modal.nativeElement.close();
     this.action = this.preview = this.selected = undefined;
     this.value = this.revoke = '';
@@ -176,11 +180,31 @@ export class StorageComponent implements OnInit, OnDestroy {
   open(item: Entry) {
     if (item.kind === 'folder') return this.reset('files', item.id);
     void this.run(async () => {
-      const file = await this.drive.call<{ url: string; mime: string }>('preview', { id: item.id, owner: this.data!.owner });
-      this.preview = { ...file, pdf: file.mime === 'application/pdf'
-        ? this.sanitizer.bypassSecurityTrustResourceUrl(file.url) : undefined };
+      const ext = item.name.split('.').pop()?.toLowerCase() || '';
+      const inline = inlineExtensions.has(ext);
+      this.previewRequest = new AbortController();
+      const { signal } = this.previewRequest;
+      this.preview = {};
       this.ask('Preview', item);
+      const file = await this.drive.call<{ url: string; mime?: string }>(inline ? 'preview' : 'download',
+        { id: item.id, owner: this.data!.owner });
+      if (signal.aborted) return;
+      if (inline) {
+        this.preview = { ...file, pdf: file.mime === 'application/pdf'
+          ? this.sanitizer.bypassSecurityTrustResourceUrl(file.url) : undefined };
+        return;
+      }
+      try {
+        const result = await localPreview(item, ext, file.url, signal);
+        if (!signal.aborted) this.preview = result;
+      } catch {
+        if (!signal.aborted) this.previewFailed();
+      }
     });
+  }
+
+  previewFailed() {
+    if (this.preview) this.preview = { note: 'This browser could not display the file. The original is available to download.' };
   }
 
   download(item: Entry) {

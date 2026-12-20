@@ -102,6 +102,7 @@
                   @if (mine) { <button (click)="mutate('restore', { id: item.id })" [disabled]="busy">Restore</button> }
                 } @else {
                   @if (item.kind === 'file') {
+                    <button (click)="open(item)" [disabled]="busy" title="Preview" [attr.aria-label]="'Preview ' + item.name"><i class="fas fa-eye"></i></button>
                     <button (click)="download(item)" title="Download" [attr.aria-label]="'Download ' + item.name"><i class="fas fa-download"></i></button>
                   }
                   @if (editable) {
@@ -129,18 +130,22 @@
 <dialog #modal (cancel)="close()" [class.viewer]="preview" aria-labelledby="modal-title">
   <h2 id="modal-title">{{ preview ? selected?.name : action }}</h2>
   @if (preview && selected) {
+    <small>{{ size(selected.size) }} · {{ selected.modified * 1000 | date:'mediumDate' }}</small>
+    @if (preview.note) { <p>{{ preview.note }}</p> }
     @if (preview.pdf) {
       <iframe [src]="preview.pdf" title="PDF preview"></iframe>
-    } @else if (preview.mime.startsWith('image/')) {
-      <img [src]="preview.url" [alt]="selected.name">
-    } @else if (preview.mime.startsWith('video/')) {
-      <video controls [src]="preview.url"></video>
-    } @else if (preview.mime.startsWith('audio/')) {
-      <audio controls [src]="preview.url"></audio>
-    } @else {
-      <a [href]="preview.url" target="_blank" rel="noopener noreferrer">View text in a new tab</a>
+    } @else if (preview.mime?.startsWith('image/')) {
+      <img [src]="preview.url" [alt]="selected.name" (error)="previewFailed()">
+    } @else if (preview.mime?.startsWith('video/')) {
+      <video controls [src]="preview.url" (error)="previewFailed()"></video>
+    } @else if (preview.mime?.startsWith('audio/')) {
+      <audio controls [src]="preview.url" (error)="previewFailed()"></audio>
+    } @else if (preview.text !== undefined) {
+      <pre>{{ preview.text }}</pre>
+    } @else if (busy) {
+      <p role="status">Preparing preview…</p>
     }
-    <div class="bar"><button (click)="close()">Close</button><button class="primary" (click)="download(selected)">Download</button></div>
+    <div class="bar"><button (click)="close()">Close</button><button class="primary" [disabled]="busy" (click)="download(selected)">Download</button></div>
   } @else {
     <form (ngSubmit)="confirm()">
       @switch (action) {

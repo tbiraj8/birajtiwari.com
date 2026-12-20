@@ -27,7 +27,8 @@
             "inlineStyleLanguage": "scss",
             "assets": [
               "src/assets",
-              { "glob": "**/*", "input": "public" }
+              { "glob": "**/*", "input": "public" },
+              { "glob": "libheif-without-unsafe-eval.js", "input": "node_modules/heic-to/src/lib", "output": "preview" }
             ],
             "styles": [
               "node_modules/bootstrap/dist/css/bootstrap.min.css",

@@ -34,6 +34,7 @@ python3 -m venv .venv-drive
 .venv-drive/bin/pip install -r storage/requirements-test.txt
 .venv-drive/bin/python -m unittest discover -s storage -v
 node --test scripts/cloudfront.test.mjs
+npm test -- --watch=false --browsers=ChromeHeadless --include='src/app/storage/*.spec.ts'
 python3 storage/render.py > /tmp/biraj-storage.yaml
 cfn-lint --regions us-east-1 --template /tmp/biraj-storage.yaml infra/site.yaml
 cfn-guard validate --rules infra/security.guard --data /tmp/biraj-storage.yaml --data infra/site.yaml
@@ -80,6 +81,14 @@ applying the storage template separately.
 - Uploads use one conditional S3 PUT with signed content length up to
   5,000,000,000 bytes. Interrupted uploads need a retry. Use **Upload folder**
   for nested files. Empty directories need to be created manually.
+- Select a filename or the eye icon to preview. The browser uses signed S3
+  reads for private previews. HEIC and HEIF photos up to 32 MiB use native
+  decoding or a same-origin worker loaded on demand. DNG and TIFF previews
+  use embedded JPEGs within the first 32 MiB. AAE edit files and other text
+  display the first 128 KiB as plain text. The original download stays available.
+  The worker loads the unmodified CSP-compatible libheif module from
+  [heic-to](https://github.com/hoppergee/heic-to). When upgrading the package,
+  check its asset path in angular.json and refresh public/preview/heic-to.LICENSE.txt.
 - Signed downloads and previews are bearer links valid for five minutes.
   Upload links last ten minutes. Revocation blocks new API requests, including
   upload completion. [Existing signed links](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html)
