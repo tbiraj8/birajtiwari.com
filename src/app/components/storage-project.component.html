@@ -1,0 +1,77 @@
+<a class="skip" href="/projects/storage#demo">Skip to demo</a>
+<header>
+  <nav class="wrap" aria-label="Main navigation">
+    <a class="brand" href="/" aria-label="Biraj Tiwari home">
+      <svg width="44" height="32" viewBox="0 0 44 32" fill="none" aria-hidden="true"><path d="M5 5h10a5 5 0 0 1 0 10H5m0-10v21h11a5.5 5.5 0 0 0 0-11M25 5h16M33 5v21" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/></svg>
+    </a>
+    <div class="links">
+      <a href="/">Portfolio</a><a href="/projects/storage#demo">Demo</a><a href="/projects/storage#architecture">Architecture</a>
+      <a href="/storage">Storage <span aria-hidden="true">↗</span></a>
+    </div>
+    <a class="contact-link" href="/#contact">Get in touch</a>
+  </nav>
+</header>
+
+<main>
+  <section id="simulation">
+    <div class="wrap stage">
+      <div class="copy">
+        <p class="eyebrow">Biraj Tiwari <span>/</span> Cloud storage</p>
+        <h1>Resumable<br><em>uploads.</em></h1>
+        <p>If a backup stops halfway through, my drive checks which parts reached Amazon S3 and sends only what’s missing.</p>
+        <a href="/projects/storage#architecture">Explore the architecture <span aria-hidden="true">↓</span></a>
+      </div>
+      <!-- interactive -->
+      <div class="demo" id="demo">
+        <div class="art" [class.active]="running"><span class="folder" aria-hidden="true"><i></i><i></i><i></i>
+          <svg viewBox="0 0 80 80" fill="none" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 58a16 16 0 0 1-1-32 21 21 0 0 1 40 4 14 14 0 0 1-1 28M40 65V34M27 47l13-13 13 13"/>
+          </svg>
+        </span></div>
+        <div class="glass">
+          <div class="file"><i class="fas fa-file-zipper" aria-hidden="true"></i>
+            <div><strong>Photos.zip</strong><small>96 MiB · 6 parts</small></div>
+            <b [class.complete]="saved === 6">{{ running ? 'Uploading' : saved === 6 ? 'Complete' : saved === 0 ? 'Ready' : 'Paused' }}</b>
+          </div>
+          <div class="parts" aria-hidden="true">
+            @for (n of [1,2,3,4,5,6]; track n) { <span [class.done]="n <= saved"></span> }
+          </div>
+          <output for="parts">{{ saved * 16 }} MiB saved · {{ (6 - saved) * 16 }} MiB left</output>
+          <label for="parts">Parts saved · {{ saved }} of 6</label>
+          <input type="range" id="parts" min="0" max="6" [value]="saved" (input)="setSaved(+slider.value)" #slider>
+          <button class="run" (click)="toggle()">{{ running ? 'Pause upload' : saved === 6 ? 'Reset demo' : saved ? 'Resume upload' : 'Start upload' }}</button>
+        </div>
+        <small>Interactive demo · No real files are transferred</small>
+      </div>
+      <!-- /interactive -->
+    </div>
+  </section>
+  <section class="wrap" id="architecture">
+    <p class="eyebrow">Architecture</p>
+    <h2>Follow the file.</h2>
+    <!-- interactive -->
+    <nav class="steps" aria-label="Upload architecture">
+      @for (stage of stages; track stage.name) {
+        <button (click)="selected = stage" [attr.aria-pressed]="stage === selected">
+          <i [class]="'fas fa-' + stage.icon" aria-hidden="true"></i>{{ stage.name }}
+        </button>
+      }
+    </nav>
+    <article aria-live="polite">
+      <div class="icon"><i [class]="'fas fa-' + selected.icon" aria-hidden="true"></i></div>
+      <div><h3>{{ selected.title }}</h3><p class="detail">{{ selected.text }}</p></div>
+    </article>
+    <!-- /interactive -->
+    <div class="notes">
+      <details open><summary>What happens on a retry?</summary>
+        <p>For a file larger than 16 MiB, the browser calculates checksums for the file and each part. Select the same file in the same folder within 24 hours and the drive matches its name, size and checksums to a pending upload.</p>
+        <p>The browser still reads the file locally, but sends only missing parts. Smaller files use one request and start over after an interruption.</p>
+      </details>
+      <details><summary>Why keep a separate catalog?</summary>
+        <p>Each file has a stable S3 object key. Renaming a folder changes its DynamoDB catalog entry and leaves every photo in place.</p>
+        <p>To keep the catalog in sync, the drive checks the stored size before listing a completed file. Scheduled cleanup handles abandoned transfers, and the recycle bin keeps deleted files for 30 days.</p>
+      </details>
+    </div>
+  </section>
+</main>
+<footer><a href="/">← Biraj Tiwari</a><a href="/storage">Open private drive ↗</a></footer>

@@ -1,26 +1,38 @@
-<header>
-  <a href="/" class="brand" aria-label="Biraj Tiwari home">biraj<span>.</span></a>
-  <div class="title">File Storage</div>
-  @if (data) {
+@if (data) {
+  <header>
+    <a href="/" class="brand" aria-label="Biraj Tiwari home">biraj<span>.</span></a>
+    <div class="title">File Storage</div>
     <span class="account">{{ data.email }}</span>
     <button (click)="logout()">Sign out</button>
-  } @else {
-    <a href="/">Back to portfolio</a>
-  }
+  </header>
+} @else {
+<header class="public">
+  <nav class="wrap" aria-label="Main navigation">
+    <a class="logo" href="/" aria-label="Biraj Tiwari home">
+      <svg width="44" height="32" viewBox="0 0 44 32" fill="none" aria-hidden="true"><path d="M5 5h10a5 5 0 0 1 0 10H5m0-10v21h11a5.5 5.5 0 0 0 0-11M25 5h16M33 5v21" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/></svg>
+    </a>
+    <div class="links">
+      <a href="/">Portfolio</a><a href="/projects/storage">Project</a><a href="/#about">About</a>
+    </div>
+    <a class="contact-link" href="/#contact">Get in touch</a>
+  </nav>
 </header>
+}
 
 <section class="login" [hidden]="data">
   <div class="welcome">
-    <div class="art" aria-hidden="true">
-      <i class="fas fa-folder"></i><i class="fas fa-file-image"></i>
-      <i class="fas fa-file-lines"></i><i class="fas fa-lock"></i>
-    </div>
+    <div class="art"><span class="folder" aria-hidden="true"><i></i><i></i><i></i>
+          <svg viewBox="0 0 80 80" fill="none" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 58a16 16 0 0 1-1-32 21 21 0 0 1 40 4 14 14 0 0 1-1 28M40 65V34M27 47l13-13 13 13"/>
+          </svg>
+        </span></div>
     <h1>Private file storage</h1>
     <p>Sign in with an approved Gmail address to access your files and folders.</p>
     <div #google class="google"></div>
     @if (busy) { <p role="status">Connecting…</p> }
     @if (error) { <div class="notice" role="alert">{{ error }}</div> }
     <small>Only you and the site administrator can view your files. When available, access history records administrator visits and file link requests for 30 days.</small>
+    <a href="/projects/storage">See how uploads work ↗</a>
   </div>
 </section>
 

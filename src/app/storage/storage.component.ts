@@ -18,7 +18,7 @@ type Action = 'Set storage limit' | 'Paste' | 'New folder' | 'Rename' | 'Move' |
   selector: 'app-storage',
   imports: [FormsModule, DatePipe, ThumbnailComponent],
   templateUrl: './storage.component.html',
-  styleUrl: './storage.component.scss'
+  styleUrls: ['./storage.component.scss', '../components/folder.scss', './signin.scss']
 })
 export class StorageComponent implements OnInit, OnDestroy {
   @ViewChild('google', { static: true }) google!: ElementRef<HTMLElement>;

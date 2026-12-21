@@ -8,13 +8,13 @@ const html = readFileSync(new URL('index.html',dir),'utf8');
 const source = file => readFileSync(new URL('../src/app/components/' + file, import.meta.url),'utf8');
 const home = source('homepage/homepage.component.html')
   .replace(/<form [\s\S]*?<\/form>/, '')
+  .replace(/ #(?:motion|sky)/g, '')
   .replace('{{ year }}', String(new Date().getFullYear()));
-const projectSource = source('storage-project.component.ts');
-const project = projectSource.match(/<main>[\s\S]*?<\/main>/)[0]
-  .replace(/<section aria-labelledby="simulation">[\s\S]*?<p class="detail"[^>]*>.*?<\/p>/,
-    '<p>For example, if four of six 16 MiB parts arrived before a connection dropped, the browser only needs to send the remaining 32 MiB.</p>');
-const projectStyle = projectSource.match(/styles: \[`([\s\S]*?)`\]/)[1];
-
+const shared = source('public-nav.scss') + source('folder.scss');
+const project = source('storage-project.component.html')
+  .replace(/<!-- interactive -->[\s\S]*?<!-- \/interactive -->/, '<p id="demo">For example, if four of six 16 MiB parts arrived before a connection dropped, the browser only needs to send the remaining 32 MiB.</p>')
+  .replace(/<!-- interactive -->[\s\S]*?<!-- \/interactive -->/, '<p>Angular prepares each upload. API Gateway and Lambda check access, S3 stores file parts and DynamoDB tracks the catalog.</p>');
+const projectStyle = shared + source('storage-project.component.scss');
 function readable(shell, content, css) {
   if (!content.includes('<h1') || /{{|@for|@if|<form/.test(content)) throw Error('Unexpected public page markup');
   const result = shell.replace('<app-root></app-root>',
@@ -22,7 +22,7 @@ function readable(shell, content, css) {
   if (!result.includes('<h1')) throw Error('Expected app-root in generated HTML');
   return result;
 }
-writeFileSync(new URL('index.html',dir),readable(html,home,source('homepage/homepage.component.scss')));
+writeFileSync(new URL('index.html',dir),readable(html,home,shared + source('homepage/homepage.component.scss') + source('homepage/story.scss')));
 
 for (const [file,path,title,description] of [
   ['storage-project','projects/storage','Resumable uploads with Amazon S3 | Biraj Tiwari','See how Angular resumes multipart uploads to Amazon S3 using Lambda and DynamoDB. Try an interrupted 96 MiB transfer in a browser simulation.'],

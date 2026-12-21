@@ -1,4 +1,4 @@
-import { TestBed } from '@angular/core/testing';
+import { fakeAsync, tick, TestBed } from '@angular/core/testing';
 import { HomepageComponent } from './components/homepage/homepage.component';
 import { StorageProjectComponent } from './components/storage-project.component';
 import { StorageComponent } from './storage/storage.component';
@@ -40,12 +40,29 @@ describe('Portfolio and drive layouts', () => {
     const slider = host.querySelector('input')!;
     slider.value = '5';
     slider.dispatchEvent(new Event('input'));
-    host.querySelectorAll('button')[3].click();
+    host.querySelectorAll<HTMLButtonElement>('.steps button')[3].click();
     fixture.detectChanges();
     expect(host.querySelector('output')?.textContent).toContain('16 MiB left');
     expect(host.querySelector('.detail')?.textContent).toContain('directly to S3');
     checkWidths(host);
   });
+
+  it('pauses, resumes and resets a local upload simulation', fakeAsync(() => {
+    const fixture = TestBed.createComponent(StorageProjectComponent);
+    fixture.detectChanges();
+    const demo = fixture.componentInstance;
+    demo.toggle();
+    tick(850);
+    demo.toggle();
+    tick(1200);
+    expect(demo.saved).toBe(5);
+    demo.toggle();
+    tick(850);
+    expect(demo.saved).toBe(6);
+    expect(demo.running).toBeFalse();
+    demo.toggle();
+    expect(demo.saved).toBe(0);
+  }));
 
   it('fits an open drive with filters, analytics and long names', async () => {
     spyOn(Drive.prototype,'init').and.resolveTo();
@@ -53,6 +70,7 @@ describe('Portfolio and drive layouts', () => {
     const c = fixture.componentInstance;
     fixture.detectChanges();
     await fixture.whenStable();
+    checkWidths(fixture.nativeElement);
     c.data = {owner:'me', email:'me', admin:true, revision:1, more:false, bytes:200,
       items:[{id:'one',kind:'file',name:'photo'.repeat(36)+'.jpg',parent:'',size:200,modified:1}]};
     for (const grid of [false,true]) {

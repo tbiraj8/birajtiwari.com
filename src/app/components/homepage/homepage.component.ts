@@ -1,3 +1,4 @@
+import { horizon } from './horizon';
 import { FormsModule, NgForm } from '@angular/forms';
 import { Component, ElementRef, NgZone, OnDestroy, AfterViewInit, ViewChild } from '@angular/core';
 import { isAxiosError } from 'axios';
@@ -25,9 +26,12 @@ declare global {
   standalone: true,
   imports: [FormsModule],
   templateUrl: './homepage.component.html',
-  styleUrls: ['./homepage.component.scss']
+  styleUrls: ['../public-nav.scss', './homepage.component.scss', './story.scss', '../folder.scss']
 })
 export class HomepageComponent implements AfterViewInit, OnDestroy {
+  @ViewChild('sky') sky!: ElementRef<HTMLCanvasElement>;
+  @ViewChild('motion') motion!: ElementRef<HTMLButtonElement>;
+  private stopMotion?: () => void;
   @ViewChild('challenge') challenge!: ElementRef<HTMLElement>;
   formData = { name: '', email: '', message: '', website: '' };
   isLoading = false;
@@ -41,6 +45,7 @@ export class HomepageComponent implements AfterViewInit, OnDestroy {
   constructor(private apiService: ApiService, private zone: NgZone) {}
 
   ngAfterViewInit() {
+    this.stopMotion = this.zone.runOutsideAngular(() => horizon(this.sky.nativeElement, this.motion.nativeElement));
     const sitekey = this.siteKey;
     if (!sitekey) return;
     const failed = () => this.zone.run(() => {
@@ -65,6 +70,7 @@ export class HomepageComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.stopMotion?.();
     if (this.widget) window.turnstile?.remove(this.widget);
     if (this.script) {
       this.script.onload = this.script.onerror = null;

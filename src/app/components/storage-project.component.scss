@@ -1,0 +1,54 @@
+#simulation {color:white;background:radial-gradient(ellipse 48% 78% at 78% 46%,#144ba8,#071638 54%,#030408)}
+.stage {min-height:clamp(680px,88svh,930px);display:grid;grid-template-columns:1fr 43%;align-items:center;gap:6%;padding-block:64px}
+h1,h2,h3 {margin:0;font-weight:650;letter-spacing:-.045em;line-height:1.02}
+h1 {font-size:clamp(58px,7vw,100px)}
+em {background:linear-gradient(115deg,#8bddff,#528cff 75%);background-clip:text;color:transparent;font-style:normal}
+.eyebrow,.copy a {color:#6db8ff;font-weight:500}
+.eyebrow span {margin:0 8px;color:#586580}
+.copy p:not(.eyebrow) {max-width:450px;font-size:clamp(18px,1.6vw,24px);color:#c0c8d8;margin:28px 0}
+.demo {scroll-margin-top:120px;text-align:center;width:min(100%,430px);margin:auto}
+.art {display:grid;place-items:center;height:184px}
+.art .folder {width:215px;display:block}
+.active .folder {transform:translateY(-8px)}
+.glass {position:relative;text-align:left;background:linear-gradient(140deg,#b1d4ff30,#87aeff09),#0b163a80;backdrop-filter:blur(30px);box-shadow:0 30px 60px #0003;border:1px solid #ffffff33;border-radius:30px;padding:clamp(20px,2.5vw,34px);margin:-20px 0 16px}
+.file,.steps,article,footer {display:flex;align-items:center;gap:16px}
+.file i,.icon {font-size:24px;color:#8ecbff}
+.file b {margin-left:auto;color:#ffd39c;font-size:14px}
+.file .complete {color:#8df9cf}
+small,output,label {display:block;font-size:14px;color:#c2cfea}
+.parts {display:flex;gap:5px;margin:22px 0 8px}
+.parts span {flex:1;background:#ffffff24;height:9px;border-radius:12px}
+.parts .done {background:#5db7ff;box-shadow:0 0 14px #53a9ff55}
+label {color:white;margin-top:24px}
+input {display:block;width:100%;height:36px;accent-color:#50adff;cursor:pointer}
+button {border:none;font-weight:500;font-size:16px}
+.run {margin-top:14px;background:white;color:#131722;width:100%;padding:12px;border-radius:28px}
+.run:hover {background:#d9edff}
+#architecture {padding:88px 0}
+#architecture .eyebrow {color:#0066c9}
+h2 {font-size:clamp(40px,5vw,72px)}
+.steps {margin:36px 0 18px;gap:8px;flex-wrap:wrap}
+.steps button {background:#ececf1;flex:auto;padding:14px;border-radius:16px;color:#414149}
+.steps button:hover {background:#dceaff}
+.steps [aria-pressed=true],.steps [aria-pressed=true]:hover {background:#006bd8;color:white}
+.steps i {margin-right:8px}
+article {padding:clamp(24px,4vw,64px);gap:6%;min-height:275px;border-radius:28px;background:#edf3ff}
+.icon {font-size:64px;text-align:center;flex:0 0 22%;color:#0071e3}
+h3 {font-size:32px}
+.detail,details p {margin:16px 0 0;color:#535762;max-width:68ch;font-size:18px}
+.notes {margin-top:60px}
+details {border-top:1px solid #ccc;padding:24px 0}
+summary {font-size:22px;font-weight:550}
+footer {background:#07080d;color:white;justify-content:space-between;padding:32px 6%;font-size:15px}
+@media(max-width:760px) {
+ #simulation {background:radial-gradient(ellipse 100% 52% at 60% 60%,#144ba8,#071638 54%,#030408)}
+ .stage {grid-template-columns:100%;gap:34px;padding:36px 0 48px}
+ .copy {text-align:center}
+ .copy p:not(.eyebrow) {margin:20px auto}
+ h1 {font-size:13.6vw}
+ .art {height:122px}
+ .art .folder {width:142px}
+ .steps button {font-size:14px;padding:12px 8px}
+ article {display:block}
+ .icon {text-align:left;font-size:36px;margin-bottom:15px}
+}

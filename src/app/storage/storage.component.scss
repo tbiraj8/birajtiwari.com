@@ -17,16 +17,6 @@ button.primary { background:#155dc8; color:#fff; padding-inline:20px; }
 button.primary:hover:enabled { background:#164b9a; }
 input,select { background:#edf3fb; padding:13px 20px; min-width:0; flex:1; }
 :focus-visible { outline:3px solid #4886e7; outline-offset:2px; }
-.login { display:grid; place-items:center; min-height:calc(90dvh - 80px); padding:24px; }
-.welcome { text-align:center; padding:54px 36px; background:white; border-radius:32px; width:min(100%,490px); box-shadow:0 14px 64px #284d8210; }
-.art { position:relative; margin:0 auto 26px; width:186px; height:126px; background:#eef5ff; border-radius:65% 40% 55% 42%; }
-.art i { position:absolute; }
-.art .fa-folder { top:16px; left:38px; font-size:104px; color:#3779e9; transform:rotate(-8deg); }
-.art .fa-file-image,.art .fa-file-lines { font-size:50px; top:33px; left:55px; color:#d5edff; transform:rotate(-16deg); }
-.art .fa-file-lines { left:90px; transform:rotate(12deg); color:white; }
-.fa-lock { bottom:4px; right:22px; padding:12px; font-size:22px; background:#b3f5ce; border-radius:50%; border:4px solid white; }
-.google { display:flex; justify-content:center; }
-.welcome small { display:block; margin-top:28px; }
 main { display:grid; grid-template-columns:212px minmax(0,1fr); gap:24px; padding:12px 3% 32px; }
 nav button { display:block; width:100%; text-align:left; padding:14px 18px; }
 nav i,aside i { width:24px; }
