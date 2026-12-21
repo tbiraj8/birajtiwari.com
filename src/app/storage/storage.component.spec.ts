@@ -12,6 +12,138 @@ describe('File Storage', () => {
     return { fixture, run };
   }
 
+  async function sample() {
+    const result = await setup();
+    const c = result.fixture.componentInstance;
+    const first = {kind:'file' as const, name:'A.jpg', id:'a', parent:'', modified:1700000000, size:2000000};
+    const second = {...first, name:'B.jpg', id:'b'};
+    const folder = {...first, id:'folder', kind:'folder' as const, name:'Photos', size:undefined};
+    c.data = {admin:false, owner:'me', email:'me', more:false, revision:1, bytes:7000000, binBytes:1000000,
+      items:[first, second, folder, {...first,id:'nested',parent:'folder'}, {...first,id:'trash',expires:42,size:1000000}]};
+    result.fixture.detectChanges();
+    return {...result,c,first,second};
+  }
+
+  it('navigates only visible photos and releases gallery on close', async () => {
+    const {c,first,second,run,fixture} = await sample();
+    spyOn(Drive.prototype,'call').and.resolveTo({url:document.createElement('canvas').toDataURL(),mime:'image/png'});
+    c.open(first);
+    await run.calls.mostRecent().returnValue;
+    fixture.detectChanges();
+    expect(c.photoCount).toBe(2);
+    fixture.nativeElement.querySelector('dialog').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));
+    await run.calls.mostRecent().returnValue;
+    expect(c.selected).toBe(second);
+    c.step(1);
+    expect(c.selected).toBe(second);
+    c.close();
+    expect(c.photoCount).toBe(0);
+  });
+
+  it('combines filters and invalidates the cache when scope or catalog changes', async () => {
+    const {c} = await sample();
+    c.filter = {type:'file-image',min:2,from:'2023-01-01',until:'2023-12-31',here:false};
+    expect(c.entries.length).toBe(3);
+    expect(c.entries).toBe(c.entries);
+    c.filter.here = true;
+    expect(c.entries.length).toBe(2);
+    c.search = 'b.JPG';
+    expect(c.entries.map(i => i.id)).toEqual(['b']);
+    c.filter.min = 3;
+    expect(c.entries).toEqual([]);
+    c.clearFilters();
+    c.data = {...c.data!,items:[]};
+    expect(c.entries).toEqual([]);
+  });
+
+  it('counts trash once and attributes nested files to their top folder', async () => {
+    const {c} = await sample();
+    expect(c.breakdown?.categories).toEqual([['Photos',6000000],['Recycle bin',1000000]]);
+    expect(c.breakdown?.folders[1]).toEqual({id:'folder',name:'Photos',bytes:2000000});
+  });
+
+  it('copies a selected folder before its children and uses the copied parent', async () => {
+    const {c} = await sample();
+    const calls = spyOn(Drive.prototype, 'call').and.resolveTo({id:'new'});
+    spyOn(Drive.prototype, 'list').and.resolveTo(c.data!);
+    c.checked.add('folder');
+    c.copy();
+    c.askPaste();
+    await c.paste();
+    expect(calls.calls.allArgs()).toEqual([['copy',{id:'folder',parent:''}],['copy',{id:'nested',parent:'new'}]]);
+    expect(c.jobs[0].failures).toEqual([]);
+    expect(c.clipboard).toEqual([]);
+  });
+
+  it('confirms a drag move, then allows undo to the original folder', async () => {
+    const {c,first,run} = await sample();
+    const moved = {...first,parent:'folder'};
+    const calls = spyOn(Drive.prototype,'call').and.resolveTo({});
+    spyOn(Drive.prototype,'list').and.resolveTo({...c.data!,items:[moved,c.data!.items[2]]});
+    const event = new DragEvent('drop',{dataTransfer:new DataTransfer()});
+    c.startMove(event,first);
+    c.dropInto(event,c.data!.items[2]);
+    expect(c.action).toBe('Move');
+    expect(calls).not.toHaveBeenCalled();
+    c.confirm();
+    await run.calls.mostRecent().returnValue;
+    c.undo();
+    await run.calls.mostRecent().returnValue;
+    expect(calls.calls.allArgs()).toEqual([['move',{id:'a',parent:'folder'}],['move',{id:'a',parent:''}]]);
+  });
+
+  it('keeps keyboard selection scoped to visible items and out of text inputs', async () => {
+    const {c,fixture} = await sample();
+    const key = () => new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true,cancelable:true});
+    fixture.nativeElement.querySelector('input[type=search]').dispatchEvent(key());
+    expect(c.checked.size).toBe(0);
+    document.dispatchEvent(key());
+    expect(c.checked.size).toBe(3);
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+    expect(c.checked.size).toBe(0);
+  });
+
+  it('loads the signed-in owner’s access history and clears it on sign-out', async () => {
+    const {c,fixture,run} = await sample();
+    const calls = spyOn(Drive.prototype,'call').and.resolveTo({events:[
+      {date:1234,id:'event',actor:'admin',action:'download',item:'abc'}
+    ]});
+    c.show('audit');
+    await run.calls.mostRecent().returnValue;
+    fixture.detectChanges();
+    expect(calls).toHaveBeenCalledWith('audit');
+    expect(fixture.nativeElement.textContent).toContain('Download link');
+    c.logout();
+    expect(c.events).toEqual([]);
+  });
+
+  it('only allows an administrator to set a member quota and converts GB to bytes', async () => {
+    const {c,run} = await sample();
+    const calls = spyOn(Drive.prototype,'call').and.resolveTo({});
+    c.ask('Set storage limit');
+    c.value = '1.5';
+    c.confirm();
+    expect(calls).not.toHaveBeenCalled();
+    c.data = {...c.data!,admin:true,owner:'other'};
+    spyOn(Drive.prototype,'list').and.resolveTo(c.data!);
+    c.confirm();
+    await run.calls.mostRecent().returnValue;
+    expect(calls).toHaveBeenCalledWith('quota',{email:'other',quota:1500000000});
+  });
+
+  it('opens a search result’s folder and rebuilds the index on refresh', async () => {
+    const {c,fixture} = await sample();
+    c.search = 'A.jpg';
+    fixture.detectChanges();
+    const buttons: HTMLButtonElement[] = Array.from(fixture.nativeElement.querySelectorAll('[title="Open containing folder"]'));
+    buttons.find(b => b.textContent?.includes('Photos'))!.click();
+    expect(c.entries.map(i => i.id)).toEqual(['nested']);
+    expect(c.path('folder')[0].name).toBe('Photos');
+    c.data = {...c.data!, items:[]};
+    expect(c.path('folder')).toEqual([]);
+    expect(c.entries).toEqual([]);
+  });
+
   for (const status of [401, 403]) {
     it(`shows the site owner's access instructions on HTTP ${status} even with an empty body`, async () => {
       const { fixture, run } = await setup();

@@ -117,7 +117,11 @@ Resources:
               }
             };
           }
-          if (request.uri === '/' || request.uri.split('/').pop().indexOf('.') === -1) {
+          if (request.uri === '/projects/storage' || request.uri === '/projects/storage/') {
+            request.uri = '/storage-project.html';
+          } else if (request.uri === '/storage' || request.uri === '/storage/') {
+            request.uri = '/storage.html';
+          } else if (request.uri === '/' || request.uri.split('/').pop().indexOf('.') === -1) {
             request.uri = '/index.html';
           }
           return request;

@@ -51,6 +51,63 @@ class StorageTests(unittest.TestCase):
             self.call(ALICE, "complete", id=result["id"])
         return result["id"]
 
+    def test_signed_reads_only_load_the_path(self):
+        folder = self.call(ALICE, "folder", name="Photos")["id"]
+        item = self.upload(folder)
+        with patch.object(self.api, "records", side_effect=AssertionError("full catalog read")):
+            self.call(ALICE, "preview", id=item)
+            self.call(ADMIN, "download", owner=ALICE, id=item)
+            self.call(ALICE, "preview", 404, id="rev")
+        self.call(ALICE, "trash", id=folder)
+        self.call(ALICE, "preview", 404, id=item)
+
+    def test_copy_private_file_and_folder(self):
+        folder = self.call(ALICE, "folder", name="photos")["id"]
+        original = self.upload(folder)
+        self.call(ADMIN, "copy", 403, id=original, owner=ALICE)
+        target = self.call(ALICE, "copy", id=folder)["id"]
+        copied = self.call(ALICE, "copy", id=original, parent=target)["id"]
+        self.assertNotEqual(original, copied)
+        self.call(ALICE, "trash", id=folder)
+        self.call(ALICE, "copy", 404, id=original)
+        self.call(ALICE, "download", id=copied)
+        page = self.call(ALICE, "list")
+        self.assertEqual(page["bytes"], 6)
+        self.assertIn("photos (2)", [i["name"] for i in page["items"]])
+        result = self.api.s3.get_object(Bucket=self.api.BUCKET, Key="files/" + ALICE + "/" + copied)
+        self.assertEqual(result["Body"].read(), b"abc")
+
+    def test_quota_includes_pending_and_trash(self):
+        self.call(ALICE, "quota", 403, email=ALICE, quota=100)
+        self.call(ADMIN, "quota", 400, email=ALICE, quota=-1)
+        self.call(ADMIN, "quota", email=ALICE, quota=5)
+        item = self.upload(complete=False)
+        self.assertEqual(self.call(ALICE, "list")["reserved"], 3)
+        self.call(ALICE, "upload", 409, name="b", size=3)
+        self.call(ALICE, "complete", id=item)
+        self.call(ALICE, "copy", 409, id=item)
+        self.call(ALICE, "trash", id=item)
+        self.call(ALICE, "upload", 409, name="b", size=3)
+        self.call(ADMIN, "quota", email=ALICE, quota=0)
+        self.upload()
+
+    def test_audit_is_private_and_expires(self):
+        item = self.upload()
+        self.call(ADMIN, "list", owner=ALICE)
+        self.call(ADMIN, "download", owner=ALICE, id=item)
+        self.call(ALICE, "preview", id=item)
+        self.call(ADMIN, "audit", 403, owner=ALICE)
+        events = self.call(ALICE, "audit")["events"]
+        self.assertEqual([e["action"] for e in events], ["preview", "download", "list"])
+        self.assertEqual(events[1]["actor"], ADMIN)
+        self.assertNotIn("a.jpg", json.dumps(events))
+        self.assertNotIn("https://", json.dumps(events))
+        for row in self.api.records("audit#" + ALICE):
+            self.api.table.put_item(Item=dict(row, expires=1))
+        self.assertFalse(self.call(ALICE, "audit")["events"])
+        self.api.handler({"source":"aws.events"}, None)
+        self.assertFalse(list(self.api.records("audit#" + ALICE)))
+
     def test_resume_multipart(self):
         import hashlib
         data = [b"x" * self.api.CHUNK, b"end"]

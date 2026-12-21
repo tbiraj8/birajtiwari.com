@@ -52,7 +52,7 @@ h3 { font-size:1.25rem; letter-spacing:-.025em; margin-bottom:10px; }
 .skill-symbol { display:block; line-height:32px; color:var(--accent); font-size:1.65rem; margin-bottom:30px; font-family:ui-monospace,monospace; }
 .skill-card p { color:var(--muted); font-size:.875rem; }
 .skill-list { display:grid; gap:12px; margin-top:26px; padding-top:22px; border-top:1px solid var(--line); font-size:.875rem; color:#ced7df; }
-.contact-section { display:grid; grid-template-columns:1fr 1.1fr; gap:80px; background:#18272b; border:1px solid #31494a; padding:54px; border-radius:12px; margin-bottom:70px; scroll-margin-top:24px; }
+.contact-section { box-sizing:border-box; display:grid; grid-template-columns:1fr 1.1fr; gap:80px; background:#18272b; border:1px solid #31494a; padding:54px; border-radius:12px; margin-bottom:70px; scroll-margin-top:24px; }
 .contact-copy h2 { font-size:clamp(2.5rem,4.5vw,4rem); }
 .contact-copy p { font-size:.875rem; color:#bac9c9; line-height:1.8; max-width:350px; }
 .contact-copy .text-link { overflow-wrap:anywhere; }
@@ -82,3 +82,5 @@ textarea { resize:vertical; }
 .contact-trap { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .privacy { font-size:.75rem; color:var(--muted); }
 .form-feedback { overflow-wrap:anywhere; }
+.portrait,.hero-copy,.contact-form,.contact-copy,.skill-card { min-width:0; }
+.hero-copy,.skill-card,.contact-copy { overflow-wrap:anywhere; }

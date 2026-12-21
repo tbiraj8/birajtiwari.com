@@ -4,6 +4,22 @@ import { summary, UploadBatch } from './uploads';
 describe('Upload queue', () => {
   const drive = () => new Drive(() => {});
 
+  it('pauses before signing, resumes and cancels while paused', async () => {
+    for (const cancel of [false,true]) {
+      const api = drive();
+      const calls = spyOn(api,'call').and.resolveTo({skipped:true,name:'photo.jpg'});
+      const batch = new UploadBatch(api,[new File(['abc'],'photo.jpg')],'',1);
+      batch.togglePause(batch.rows[0]);
+      const task = batch.start();
+      await Promise.resolve();
+      expect(calls).not.toHaveBeenCalled();
+      if (cancel) batch.cancel.abort();
+      else batch.togglePause(batch.rows[0]);
+      await task;
+      expect(batch.rows[0].status).toBe(cancel ? 'cancelled' : 'skipped');
+    }
+  });
+
   it('checks content before skipping and saves only outcome metadata', async () => {
     const api = drive();
     const calls = spyOn(api, 'call').and.resolveTo({});

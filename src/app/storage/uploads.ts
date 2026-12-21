@@ -9,6 +9,8 @@ export interface UploadResult {
 export interface Transfer extends UploadResult {
   file: File;
   percent: number;
+  speed?: number;
+  seconds?: number;
 }
 
 export interface ReportPage {
@@ -63,18 +65,58 @@ function put(url: string, row: Transfer, signal: AbortSignal, blob: Blob = row.f
     request.setRequestHeader('Content-Type', 'application/octet-stream');
     if (checksum) request.setRequestHeader('Content-MD5', checksum);
     else request.setRequestHeader('If-None-Match', '*');
-    request.upload.onprogress = e => row.percent = Math.floor((completed + e.loaded) / Math.max(row.file.size, 1) * 100);
+    const start = performance.now();
+    request.upload.onprogress = e => {
+      row.percent = Math.floor((completed + e.loaded) / Math.max(row.file.size, 1) * 100);
+      const elapsed = (performance.now() - start) / 1000;
+      if (elapsed > .3 && e.loaded) {
+        row.speed = e.loaded / elapsed;
+        row.seconds = Math.ceil((row.file.size - completed - e.loaded) / row.speed);
+      }
+    };
     request.onloadend = () => {
       signal.removeEventListener('abort', cancel);
       if (request.status === 200) resolve();
-      else reject(signal.aborted ? signal.reason : new Error('Transfer interrupted. Retry this file.'));
+      else reject(signal.aborted ? signal.reason : request.status === 0 || request.status === 429 || request.status >= 500
+        ? new Interrupted('Transfer interrupted. Retry this file.') : new Error('Upload rejected. Retry this file.'));
     };
     signal.addEventListener('abort', cancel);
     request.send(blob);
   });
 }
 
+class Interrupted extends Error {}
+
 export class UploadBatch {
+  private paused = new Map<Transfer, () => void>();
+  isPaused(row: Transfer) { return this.paused.has(row); }
+
+  togglePause(row: Transfer) {
+    const resume = this.paused.get(row);
+    if (resume) {
+      this.paused.delete(row);
+      resume();
+    } else if (!this.signal.aborted && ['queued','checking','uploading'].includes(row.status)) {
+      this.paused.set(row, () => {});
+    }
+  }
+
+  private async checkpoint(row: Transfer) {
+    this.signal.throwIfAborted();
+    while (this.isPaused(row)) {
+      await new Promise<void>(resolve => {
+        const wake = () => {
+          this.signal.removeEventListener('abort', wake);
+          resolve();
+        };
+        this.paused.set(row, wake);
+        this.signal.addEventListener('abort', wake, {once:true});
+      });
+      this.signal.throwIfAborted();
+    }
+  }
+
+
   readonly rows: Transfer[];
   readonly id = Date.now() + '-' + crypto.randomUUID();
   readonly cancel = new AbortController();
@@ -85,7 +127,7 @@ export class UploadBatch {
   running = true;
   warning = '';
 
-  constructor(private drive: Drive, files: File[], readonly root: string) {
+  constructor(private drive: Drive, files: File[], readonly root: string, readonly parallel = 4) {
     this.session = drive.signal;
     this.signal = AbortSignal.any([this.session, this.cancel.signal]);
     this.rows = files.map(file => ({
@@ -123,13 +165,26 @@ export class UploadBatch {
     row.percent = Math.floor(100 * completed / row.file.size);
     if (done.length) row.detail = 'Resuming · ' + done.length + ' of ' + total + ' chunks saved';
     while (remaining.length) {
-      this.signal.throwIfAborted();
+      await this.checkpoint(row);
       const numbers = remaining.splice(0, 16);
       const { urls } = await this.drive.call<{ urls: { url: string; checksum: string }[] }>('parts', { id, numbers });
       for (const [i, n] of numbers.entries()) {
+        if (this.isPaused(row)) {
+          remaining.unshift(...numbers.slice(i));
+          break; // Request fresh links after a pause.
+        }
         const blob = row.file.slice((n - 1) * chunkSize, n * chunkSize);
         row.detail = 'Chunk ' + n + ' of ' + total;
-        await put(urls[i].url, row, this.signal, blob, completed, urls[i].checksum);
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await put(urls[i].url, row, this.signal, blob, completed, urls[i].checksum);
+            break;
+          } catch (error) {
+            if (!(error instanceof Interrupted) || attempt >= 2) throw error;
+            row.detail = 'Retrying chunk ' + n;
+            await new Promise(resolve => setTimeout(resolve, 500 * 2 ** attempt));
+          }
+        }
         completed += blob.size;
       }
     }
@@ -137,12 +192,14 @@ export class UploadBatch {
   }
 
   private async transfer(row: Transfer) {
+    await this.checkpoint(row);
     row.status = 'checking';
     if (row.file.size > 5_000_000_000) throw new Error('File exceeds 5 GB.');
     let parent = this.root;
     for (const name of row.path.split('/').slice(0, -1)) parent = await this.folder(parent, name);
     const request = { parent, name: row.file.name, size: row.file.size, deduplicate: true };
     const hashes = row.file.size > chunkSize ? await checksum(row.file, this.signal) : {};
+    await this.checkpoint(row);
     let receipt = await this.write<Receipt>('upload', { ...request, ...hashes });
     if (receipt.compare) {
       const { digest } = await checksum(row.file, this.signal);
@@ -189,11 +246,11 @@ export class UploadBatch {
             row.status = 'failed';
             row.detail = error instanceof Error ? error.message : 'Upload failed.';
           }
-        }
+        } finally { this.paused.delete(row); }
       }
     };
     try {
-      await Promise.all(Array.from({ length: Math.min(4, this.rows.length) }, worker));
+      await Promise.all(Array.from({ length: Math.max(1, Math.min(this.parallel, 4, this.rows.length)) }, worker));
       for (const row of this.rows) if (row.status === 'queued') row.status = 'cancelled';
       for (let i = 0; i < this.rows.length; i += 25) {
         this.session.throwIfAborted();
@@ -204,6 +261,7 @@ export class UploadBatch {
     } catch {
       this.warning = 'Could not save the full report. You can still review the results here.';
     } finally {
+      this.paused.clear();
       this.running = false;
     }
   }

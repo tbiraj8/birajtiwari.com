@@ -17,6 +17,8 @@ export interface Listing {
   owner: string;
   admin: boolean;
   bytes: number;
+  quota?: number;
+  reserved?: number;
   binBytes?: number;
   cleanupBytes?: number;
   cleanupItems?: number;

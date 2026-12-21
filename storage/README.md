@@ -19,9 +19,35 @@ session over BroadcastChannel. Both paths require fresh API and allowlist
 checks and respect the original Google expiry. Signing out clears the saved
 session and tells other open tabs sharing that session to sign out.
 
+## Browsing and managing a drive
+
+Grid thumbnails are opt-in. Up to two visible originals of at most 8 MiB each
+are loaded concurrently. The browser renders thumbnails in memory. Larger
+files keep their icons. Use the arrow keys or swipe to browse photos in the
+current results. Search filters combine type, decimal MB, local modification
+dates and folder scope. The storage breakdown lists active files by type,
+the recycle bin separately, and the five largest top-level locations.
+
+Bookmark a folder in your own drive using the current address. The folder ID
+grants no access. Drag a single item onto a folder to review the move. Undo
+covers the latest individual move or move to bin while the prompt is visible.
+In My files, use Command or Control with A, C and V to select, copy and paste.
+F2 renames, Enter opens a selection, Escape clears and Delete asks before
+moving items to the bin. Copies use independent S3 objects, count against
+quotas and keep completed items if a batch stops.
+
+Access history shows the last 100 events from 30 days. It records administrator
+listing requests and issued preview/download links including thumbnails.
+Records store actor, time, action and item ID. They do not prove a transfer
+completed. Daily cleanup removes expired records. File names and signed URLs
+are excluded from the access log.
+
 ## Working with batches
 
-- Up to four files transfer in parallel. Keep the tab open through the upload
+- Choose one to four parallel uploads. Pause waits until a checkpoint before
+  signing or between multipart chunks. Paused files retain a worker slot.
+  Transient multipart PUT failures retry twice. Speed and remaining time are
+  estimates based on the current request. Keep the tab open through the upload
   summary. Cancel remaining stops queued and in-flight transfers. Completed
   transfers are finalized, including any already being committed.
 - Retry unfinished resubmits failed or cancelled files while this tab still has
@@ -146,8 +172,12 @@ applying the storage template separately.
 - Trash expires after 30 days. Daily cleanup removes expired object versions
   and pending uploads older than a day. Monitor Lambda errors and duration.
   Removing the stack retains the bucket and table but stops cleanup.
-- There is no quota on total bytes. Stored files, trash, requests, downloads,
+- By default drives are unlimited. Administrators may set a member limit in
+  decimal GB from the read-only drive view. Set zero to remove it. A limit
+  blocks new file reservations and copies without deleting existing files.
+  Reservations, trash and queued deletions count until cleanup. Stored files, trash, requests, downloads,
   database reads, backups and compute can generate charges. Review
   [S3 pricing](https://aws.amazon.com/s3/pricing/) and set billing alerts.
-  This design loads one owner's metadata tree for each operation. For large
+  Preview and download signing read the requested path. Listing and most edits
+  still load one owner's metadata tree. For large
   file counts, use indexed folder queries and paginated cleanup workers.

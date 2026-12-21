@@ -20,7 +20,7 @@
     <div #google class="google"></div>
     @if (busy) { <p role="status">Connecting…</p> }
     @if (error) { <div class="notice" role="alert">{{ error }}</div> }
-    <small>Only you and the site administrator can view your files.</small>
+    <small>Only you and the site administrator can view your files. Access history records administrator visits and file link requests for 30 days.</small>
   </div>
 </section>
 
@@ -34,16 +34,35 @@
         @if (mine) {
           <button [class.current]="panel === 'duplicates'" (click)="scan()" [disabled]="busy || scanning"><i class="fas fa-clone"></i> Duplicates</button>
         }
+        <button [class.current]="panel === 'audit'" (click)="show('audit')"><i class="fas fa-clock-rotate-left"></i> Access history</button>
         <button [class.current]="panel === 'history'" (click)="show('history')"><i class="fas fa-arrow-up-from-bracket"></i> Upload history</button>
         <button [class.current]="panel === 'bin' && mine" (click)="show('bin')"><i class="fas fa-trash-can"></i> Recycle bin</button>
         @if (data.admin) {
-          <button [class.current]="panel === 'people' || (!mine && panel !== 'history')" (click)="show('people')"><i class="fas fa-users"></i> Access</button>
+          <button [class.current]="panel === 'people' || (!mine && panel !== 'history' && panel !== 'audit')" (click)="show('people')"><i class="fas fa-users"></i> Access</button>
         }
       </nav>
-      @if (panel !== 'people' && panel !== 'history') {
+      @if (panel !== 'people' && panel !== 'history' && panel !== 'audit') {
         <small><i class="fas fa-cloud"></i> {{ size(data.bytes) }} used
+          @if (data.quota) { of {{ size(data.quota) }} }
+          @if (data.reserved) { <br>{{ size(data.reserved) }} reserved for unfinished transfers }
           @if (data.binBytes) { <br>Includes {{ size(data.binBytes) }} in the recycle bin }
         </small>
+        @if (!mine && data.admin) {
+          <button (click)="ask('Set storage limit')" [disabled]="busy">Set storage limit</button>
+        }
+        @if (breakdown; as stats) {
+          <details>
+            <summary>Storage breakdown</summary>
+            @for (row of stats.categories; track row[0]) {
+              <div>{{ row[0] }} · {{ size(row[1]) }}</div>
+              <progress [value]="row[1]" [max]="data.bytes || 1" [attr.aria-label]="row[0]"></progress>
+            }
+            <strong>Largest locations</strong>
+            @for (row of stats.folders.slice(0, 5); track row.id) {
+              <div>{{ row.name }} · {{ size(row.bytes) }}</div>
+            } @empty { <div>No active files</div> }
+          </details>
+        }
         @if (data.cleanupItems) {
           <small role="status"><i class="fas fa-clock"></i> Pending deletion<br>
             {{ data.cleanupItems }} {{ data.cleanupItems === 1 ? 'item' : 'items' }} · {{ size(data.cleanupBytes) }}
@@ -121,6 +140,12 @@
                   @for (row of resultRows; track row) {
                     <div class="result">
                       <span>{{ row.path }} @if (row.detail) { <small>{{ row.detail }}</small> }</span>
+                      @if (row.status === 'uploading' && row.speed && !transfer.isPaused(row)) {
+                        <small>{{ size(row.speed) }}/s · ~{{ row.seconds }}s left</small>
+                      }
+                      @if (transfer.running && (row.status === 'queued' || row.status === 'checking' || (row.status === 'uploading' && row.file.size > 16777216))) {
+                        <button (click)="transfer.togglePause(row)">{{ transfer.isPaused(row) ? 'Resume' : 'Pause after current step' }}</button>
+                      }
                       <b [class]="row.status">{{ row.status === 'uploading' ? row.percent + '%' : row.status }}</b>
                     </div>
                   } @empty { <small>No matching files.</small> }
@@ -131,8 +156,25 @@
           }
         </section>
       }
+      @if (undoItem; as last) {
+        <div class="confirmation" role="status">{{ last.name }} {{ last.action === 'trash' ? 'moved to bin' : 'moved' }}
+          <button (click)="undo()" [disabled]="busy || pending.has(last.id)">Undo</button>
+        </div>
+      }
       @if (notice) { <div class="confirmation" role="status">{{ notice }}</div> }
-      @if (panel === 'history') {
+      @if (panel === 'audit') {
+        <div class="bar"><h1>Access history</h1><button (click)="show('audit')">Refresh</button></div>
+        <p>Latest 100 events from the last 30 days. Includes administrator visits and links issued for previews, thumbnails and downloads. A link does not confirm a completed download.</p>
+        @for (event of events; track event.id) {
+          <div class="result">
+            <span>{{ event.actor === data.email ? 'You' : 'Administrator' }}
+              · {{ event.action === 'list' ? 'Opened drive' : event.action === 'preview' ? 'Preview link' : 'Download link' }}
+              @if (event.item) { <small>File ID · {{ event.item }}</small> }
+            </span>
+            <time>{{ event.date * 1000 | date:'medium' }}</time>
+          </div>
+        } @empty { <p>No recent access events.</p> }
+      } @else if (panel === 'history') {
         <div class="bar"><h1>Upload history</h1><button (click)="show('history')" aria-label="Refresh upload history"><i class="fas fa-rotate-right"></i></button></div>
         <p>Reports are private to your account for 30 days. Reselect the same files in the same location within 24 hours to resume large uploads from saved 16 MiB chunks. Matching files are skipped.</p>
         @for (report of reports; track report) {
@@ -171,6 +213,9 @@
         @if (panel !== 'duplicates') {
           <div class="bar">
             <input type="search" (ngModelChange)="checked.clear()" [(ngModel)]="search" aria-label="Search files" placeholder="Search files and folders">
+            @if (grid && panel !== 'bin') {
+              <label><input type="checkbox" [(ngModel)]="thumbnails"> Thumbnails · loads originals up to 8 MiB</label>
+            }
             <select class="sort" [(ngModel)]="sort" aria-label="Sort files">
               <option value="name">Name A–Z</option>
               <option value="date">Newest first</option>
@@ -181,6 +226,22 @@
               <i class="fas" [class.fa-list]="grid" [class.fa-table-cells-large]="!grid"></i>
             </button>
           </div>
+          <details>
+            <summary>Filters{{ filtering ? ' · ' + entries.length + ' matches' : '' }}</summary>
+            <div class="bar tools">
+              <select class="sort" aria-label="File type" [(ngModel)]="filter.type" (ngModelChange)="checked.clear()">
+                <option value="">All types</option>
+                @for (type of types; track type[0]) { <option [value]="type[0]">{{ type[1] }}</option> }
+              </select>
+              <label>Minimum MB <input type="number" min="0" step="any" [(ngModel)]="filter.min" (ngModelChange)="checked.clear()"></label>
+              <label>Modified from <input type="date" [(ngModel)]="filter.from" (ngModelChange)="checked.clear()"></label>
+              <label>Through <input type="date" [(ngModel)]="filter.until" (ngModelChange)="checked.clear()"></label>
+              @if (panel === 'files') {
+                <label><input type="checkbox" [(ngModel)]="filter.here" (ngModelChange)="checked.clear()"> This folder only</label>
+              }
+              <button (click)="clearFilters()">Clear search and filters</button>
+            </div>
+          </details>
         }
         <div class="bar crumbs">
           @if (!mine) {
@@ -188,7 +249,7 @@
             <button (click)="show(panel === 'files' ? 'bin' : 'files', data.owner)">{{ panel === 'files' ? 'Recycle bin' : 'Files' }}</button>
           }
           <h1><button (click)="reset(panel)">{{ panel === 'files' && !mine ? 'Files' : heading }}</button></h1>
-          @if (!search) {
+          @if (!filtering || filter.here) {
             @for (folder of path(parent); track folder.id) {
               / <button (click)="reset('files', folder.id)">{{ folder.name }}</button>
             }
@@ -196,6 +257,13 @@
         </div>
         @if (editable) {
           <div class="bar tools">
+            @if (clipboard.length) {
+              <button (click)="askPaste()" [disabled]="busy">Paste here ({{ clipboard.length }})</button>
+              <button (click)="clipboard = []">Cancel copy</button>
+            }
+            <select class="sort" aria-label="Parallel uploads" [(ngModel)]="parallel" [disabled]="!!batch?.running">
+              @for (count of [1,2,3,4]; track count) { <option [ngValue]="count">{{ count }} at a time</option> }
+            </select>
             <input hidden #files type="file" multiple (change)="upload(files.files); files.value = ''">
             <input hidden #folders type="file" multiple webkitdirectory (change)="upload(folders.files); folders.value = ''">
             <button class="primary" (click)="files.click()" [disabled]="busy || batch?.running"><i class="fas fa-arrow-up-from-bracket"></i> Upload files</button>
@@ -231,6 +299,7 @@
               } @else {
                 <button (click)="zip()">Download ZIP</button>
                 @if (mine) {
+                  @if (editable) { <button (click)="copy()" [disabled]="busy || pending.size > 0">Copy</button> }
                   <button (click)="askBulk('Move')" [disabled]="busy || pending.size > 0">Move selected</button>
                   <button (click)="askBulk('Move to bin')" [disabled]="busy || pending.size > 0">Move selected to bin</button>
                 }
@@ -244,7 +313,7 @@
             <section class="dupes">
               <strong>{{ group.length }} copies · {{ size((group[0].size || 0) * (group.length - 1)) }} reclaimable</strong>
               @for (item of group; track item.id) {
-                <article [class.picked]="checked.has(item.id)">
+                <article (drop)="dropInto($event, item)" [class.picked]="checked.has(item.id)">
                   <input type="checkbox" [checked]="checked.has(item.id)" [attr.aria-label]="'Select ' + item.name" (change)="toggle(item.id)" [disabled]="pending.size > 0">
                   <button class="name" (click)="open(item)"><span>{{ item.name }}<small>{{ locationOf(item) }}</small></span></button>
                   <small>{{ item.modified * 1000 | date:'mediumDate' }} · {{ size(item.size) }}</small>
@@ -257,14 +326,21 @@
         } @else {
           <div [class.grid]="grid">
             @for (item of visible; track item.id) {
-              <article [class.picked]="checked.has(item.id)">
+              <article (drop)="dropInto($event, item)" [class.picked]="checked.has(item.id)">
                 @if (mine || !item.expires) {
                   <input type="checkbox" [checked]="checked.has(item.id)" [attr.aria-label]="'Select ' + item.name" (change)="toggle(item.id)" [disabled]="busy || pending.has(item.id)">
                 }
-                <button class="name" [disabled]="panel === 'bin' || busy || pending.has(item.id)" (click)="open(item)" [title]="item.name">
-                  <i [class]="'fas fa-' + icon(item)"></i><span>{{ item.name }}</span>
+                <button class="name" [draggable]="editable && !busy" (dragstart)="startMove($event,item)" (dragend)="endMove()" [disabled]="panel === 'bin' || busy || pending.has(item.id)" (click)="open(item)" [title]="item.name">
+                  @if (grid && thumbnails && !item.expires && ['file-image','file-video'].includes(icon(item))) {
+                    <drive-thumbnail [drive]="drive" [owner]="data.owner" [item]="item"><i [class]="'fas fa-' + icon(item)"></i></drive-thumbnail>
+                  } @else { <i [class]="'fas fa-' + icon(item)"></i> }
+                  <span>{{ item.name }}</span>
                 </button>
-                <small>{{ item.expires ? 'Expires ' : '' }}{{ (item.expires || item.modified) * 1000 | date:'mediumDate' }}
+                <small>
+                  @if (filtering && !filter.here && !item.expires) {
+                    <button (click)="reset('files', item.parent)" title="Open containing folder">{{ locationOf(item) }}</button>
+                  }
+                  {{ item.expires ? 'Expires ' : '' }}{{ (item.expires || item.modified) * 1000 | date:'mediumDate' }}
                   {{ item.kind === 'file' ? ' · ' + size(item.size) : '' }}</small>
                 <div class="actions">
                   @if (pending.get(item.id); as status) {
@@ -295,8 +371,8 @@
             } @empty {
               <div class="empty">
                 <i class="fas fa-folder-open"></i>
-                <h2>{{ search ? 'No matches' : panel === 'bin' ? 'Your recycle bin is empty' : 'No files here yet' }}</h2>
-                @if (editable && !search) { <p>Drop files here or use Upload files. Up to 5 GB per file.</p> }
+                <h2>{{ filtering ? 'No matches' : panel === 'bin' ? 'Your recycle bin is empty' : 'No files here yet' }}</h2>
+                @if (editable && !filtering) { <p>Drop files here or use Upload files. Up to 5 GB per file.</p> }
               </div>
             }
           </div>
@@ -307,15 +383,32 @@
     </section>
   </main>
 }
-<dialog #modal (cancel)="close()" [class.viewer]="preview" aria-labelledby="modal-title">
+<dialog #modal (keydown.arrowleft)="step(-1)" (keydown.arrowright)="step(1)" (cancel)="close()" [class.viewer]="preview" [class.expanded]="expanded" aria-labelledby="modal-title">
   <h2 id="modal-title">{{ preview ? selected?.name : action }}</h2>
   @if (preview && selected) {
     <small>{{ size(selected.size) }} · {{ selected.modified * 1000 | date:'mediumDate' }}</small>
+    <details>
+      <summary>File details</summary>
+      <p>{{ locationOf(selected) }} / {{ selected.name }}</p>
+      <small>Modified {{ selected.modified * 1000 | date:'medium' }} · {{ selected.size }} bytes</small>
+      <small>File ID · {{ selected.id }}</small>
+    </details>
+    @if (photoIndex >= 0) {
+      <div class="bar">
+        <button (click)="step(-1)" [disabled]="busy || photoIndex === 0" aria-label="Previous photo">←</button>
+        <span aria-live="polite">{{ photoIndex + 1 }} of {{ photoCount }}</span>
+        <button (click)="step(1)" [disabled]="busy || photoIndex + 1 === photoCount" aria-label="Next photo">→</button>
+        <button (click)="zoom = !zoom" [disabled]="!preview.url">{{ zoom ? 'Fit' : 'Actual size' }}</button>
+        <button (click)="expanded = !expanded">{{ expanded ? 'Exit full screen' : 'Full screen' }}</button>
+      </div>
+    }
     @if (preview.note) { <p>{{ preview.note }}</p> }
     @if (preview.pdf) {
       <iframe [src]="preview.pdf" title="PDF preview"></iframe>
     } @else if (preview.mime?.startsWith('image/')) {
-      <img [src]="preview.url" [alt]="selected.name" (error)="previewFailed()">
+      <div class="photo" [class.zoom]="zoom" (touchstart)="touch = $event.touches.length === 1 ? $event.touches[0] : undefined" (touchend)="swipe($event.changedTouches[0])">
+        <img [src]="preview.url" [alt]="selected.name" (error)="previewFailed()">
+      </div>
     } @else if (preview.mime?.startsWith('video/')) {
       <video controls [src]="preview.url" (error)="previewFailed()"></video>
     } @else if (preview.mime?.startsWith('audio/')) {
@@ -331,10 +424,15 @@
       @if (bulkItems.length) {
         <p>{{ action }} · {{ bulkItems.length }} selected items including all folder contents.</p>
         @if (action === 'Delete forever') { <p>This cannot be undone.</p> }
+        @if (action === 'Paste') { <p>Copy to {{ locationOf({parent:parent}) }}. Copies use additional storage. Keep this tab open.</p> }
         <div class="results">@for (entry of bulkItems; track entry.id) { <p>{{ entry.name }}</p> }</div>
       }
       @if (!bulkItems.length || action === 'Move') {
         @switch (action) {
+          @case ('Set storage limit') {
+            <p>{{ data?.owner }} · Includes bin, pending deletion and unfinished transfers. Existing files stay intact. Enter 0 for unlimited storage.</p>
+            <label>Limit in GB <input type="number" name="quota" min="0" max="1000000" step="0.001" [value]="value" #limit (input)="value = limit.value" required></label>
+          }
           @case ('Revoke access') { <p>Revoke access for {{ revoke }}? Their files will be kept.</p> }
           @case ('Delete forever') { <p>Permanently delete “{{ selected?.name }}”{{ selected?.kind === 'folder' ? ' and all files and folders inside it' : '' }}? This cannot be undone.</p> }
           @case ('Move to bin') { <p>Move “{{ selected?.name }}”{{ selected?.kind === 'folder' ? ' and its contents' : '' }} to the recycle bin for 30 days?</p> }

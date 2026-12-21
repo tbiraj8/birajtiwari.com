@@ -125,3 +125,8 @@ input[type=checkbox] { flex:none; width:17px; height:17px; padding:0; accent-col
 .dupes small { display:block; text-align:left; }
 .transfers .transfers { margin:0; padding:10px 0 0; }
 @media(max-width:850px) { article .name { flex:1 1 60%; } }
+.viewer.expanded { width:100%;height:100%;max-width:none;max-height:none;border-radius:0;padding:14px; }
+.photo { overflow:auto;max-height:60dvh; }
+.photo img { max-height:60dvh; }
+.zoom img { max-width:none;max-height:none; }
+.tools label input:not([type=checkbox]) { max-width:150px; }

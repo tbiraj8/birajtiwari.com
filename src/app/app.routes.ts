@@ -8,5 +8,10 @@ export const routes: Routes = [
     title: 'File Storage | Biraj Tiwari',
     loadComponent: () => import('./storage/storage.component').then(m => m.StorageComponent)
   },
+  {
+    path: 'projects/storage',
+    title: 'Resumable uploads with Amazon S3 | Biraj Tiwari',
+    loadComponent: () => import('./components/storage-project.component').then(m => m.StorageProjectComponent)
+  },
   { path: '**', redirectTo: '' }
 ];

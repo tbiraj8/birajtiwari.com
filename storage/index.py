@@ -130,11 +130,24 @@ def upload_history(email, body):
 
 class Drive:
     """Read a user's tree consistently and serialize edits across tabs using a revision."""
-    def __init__(self, owner):
+    def __init__(self, owner, *, read_path=None):
         self.owner = owner
         self.pk = "drive#" + owner
-        self.rev = self.revision()
-        self.nodes = {r["id"]: r for r in records(self.pk) if r["id"] != "rev"}
+        state = get(self.pk, "rev") or {}
+        self.rev = state.get("value", 0)
+        self.quota = state.get("quota", 0)
+        if read_path is None:
+            self.nodes = {r["id"]: r for r in records(self.pk) if r["id"] != "rev"}
+        else:
+            # Signed reads need only the file and its ancestors to check visibility.
+            self.nodes = {}
+            while read_path:
+                require(isinstance(read_path, str) and read_path != "rev" and read_path not in self.nodes,
+                        "Item unavailable.", 404)
+                node = get(self.pk, read_path)
+                require(node, "Item unavailable.", 404)
+                self.nodes[read_path] = node
+                read_path = node["parent"]
         require(self.revision() == self.rev, "Drive changed. Refresh and retry.", 409)
         self.now = int(time.time())
 
@@ -198,9 +211,16 @@ class Drive:
         return {"items": [{k: v for k, v in n.items() if k not in ("pk", "version", "original", "etag")}
                           for n in visible[offset:offset+500]], "revision": self.rev,
                 "more": len(visible) > offset+500,
-                "bytes": used, "binBytes": bin_bytes,
+                "bytes": used, "binBytes": bin_bytes, "quota": self.quota,
+                "reserved": sum(n.get("size", 0) for n in self.nodes.values() if n["kind"] == "pending"),
                 "cleanupBytes": cleanup_bytes, "cleanupItems": cleanup_items,
                 "cleanupTotal": max(cleanup_items, cleanup_total)}
+
+    def reserve(self, size):
+        if self.quota:
+            total = sum(n.get("size", 0) for n in self.nodes.values())
+            require(total + size <= self.quota,
+                    "Storage limit exceeded. The bin and unfinished transfers also count.", 409)
 
     def duplicate(self, parent, name, size, digest):
         # Single PUTs use SSE-S3 ETags. Multipart records keep the whole-file MD5.
@@ -259,6 +279,7 @@ class Drive:
                         [p["PartNumber"] for p in parts
                          if p["ETag"].strip('"') == hashes[p["PartNumber"]-1]])
                 return dict(id=old["id"], done=done)
+        self.reserve(node["size"])
         upload = s3.create_multipart_upload(Bucket=BUCKET, Key=self.key(node),
                                             ContentType="application/octet-stream")
         node.update(uploadId=upload["UploadId"], digest=digest, hashes=hashes)
@@ -347,6 +368,7 @@ class Drive:
                 node.update(kind="pending", size=size, expires=self.now + DAY, original=parent, parent="")
                 if "parts" in body:
                     return self.begin(node, body, parent)
+                self.reserve(size)
                 # The browser supplies Content-Length. Signing it prevents larger uploads.
                 url = s3.generate_presigned_url("put_object", Params={
                     "Bucket": BUCKET, "Key": self.key(node), "ContentLength": size,
@@ -404,6 +426,22 @@ class Drive:
                 node.update(kind="file", version=obj["VersionId"], etag=etag)
         else:
             require(self.visible(item), "Item unavailable.", 404)
+            if action == "copy":
+                self.destination(parent)
+                target = dict(pk=self.pk, id=uuid.uuid4().hex, parent=parent, modified=self.now,
+                              kind=node["kind"], name=self.available_name(parent, node["name"]))
+                if node["kind"] == "file":
+                    self.reserve(node["size"])
+                    # Reserve a cleanup record before touching S3. A failed copy
+                    # or conflicting catalog edit will expire with abandoned PUTs.
+                    self.save(dict(target, kind="pending", parent="", original=parent,
+                                   expires=self.now + DAY, size=node["size"]))
+                    result = s3.copy_object(Bucket=BUCKET, Key=self.key(target), CopySource={
+                        "Bucket": BUCKET, "Key": self.key(node), "VersionId": node["version"]})
+                    target.update(size=node["size"], version=result["VersionId"],
+                                  etag=node.get("etag") or result["CopyObjectResult"]["ETag"].strip('"'))
+                self.save(target)
+                return {"id": target["id"]}
             if action in ("download", "preview"):
                 require(node["kind"] == "file")
                 mime = PREVIEW.get(node["name"].split(".")[-1].lower())
@@ -492,6 +530,16 @@ class Drive:
 def dispatch(email, body):
     admin = email == ADMIN
     action = body.get("action")
+    if action == "quota":
+        require(admin, "Administrator access required.", 403)
+        target, quota = gmail(body.get("email")), body.get("quota")
+        require(target != ADMIN and get(USERS, target) and type(quota) is int and 0 <= quota <= 10**15)
+        # Serialize quota changes with all catalog writes, including pending upload reservations.
+        table.update_item(Key={"pk": "drive#" + target, "id": "rev"},
+                          UpdateExpression="SET quota = :q ADD #v :one",
+                          ExpressionAttributeNames={"#v": "value"},
+                          ExpressionAttributeValues={":q": quota, ":one": 1})
+        return {}
     if action in ("users", "access"):
         require(admin, "Administrator access required.", 403)
         if action == "access":
@@ -502,13 +550,27 @@ def dispatch(email, body):
                               ExpressionAttributeValues={":e": enabled})
         return {"users": [{"email": u["id"], "enabled": u["enabled"]} for u in records(USERS)]}
     owner = gmail(body.get("owner") or email)
+    if action == "audit":
+        require(owner == email, "Access denied.", 403)
+        page = table.query(KeyConditionExpression="pk = :pk",
+                           ExpressionAttributeValues={":pk": "audit#" + email},
+                           ConsistentRead=True, ScanIndexForward=False, Limit=100)
+        return {"events": [{k: row[k] for k in ("id", "date", "actor", "action", "item")}
+                           for row in page["Items"] if row["expires"] > time.time()]}
     if action in ("report", "history"):
         require(owner == email, "Access denied.", 403)
         return upload_history(email, body)
     if owner != email:
         require(admin and action in ("list", "preview", "download") and get(USERS, owner),
                 "Access denied.", 403)
-    return dict(Drive(owner).apply(action, body), email=email, admin=admin, owner=owner)
+    path = (body.get("id") or "") if action in ("preview", "download") else None
+    result = Drive(owner, read_path=path).apply(action, body)
+    # Record issuance, not completion. Avoid persisting file names, URLs or tokens.
+    if action in ("preview", "download") or (owner != email and action == "list" and not body.get("offset")):
+        now = int(time.time())
+        table.put_item(Item=dict(pk="audit#" + owner, id=str(time.time_ns()) + "-" + uuid.uuid4().hex,
+                                 date=now, actor=email, action=action, item=path or "", expires=now + 30 * DAY))
+    return dict(result, email=email, admin=admin, owner=owner)
 
 
 def handler(event, context):
@@ -522,9 +584,10 @@ def handler(event, context):
     if event.get("source") == "aws.events":
         for owner in [ADMIN] + [u["id"] for u in records(USERS)]:
             Drive(owner).purge()
-            for part in records("uploads#" + owner):
-                if part["expires"] <= time.time():
-                    table.delete_item(Key={"pk": part["pk"], "id": part["id"]})
+            for prefix in ("uploads#", "audit#"):
+                for part in records(prefix + owner):
+                    if part["expires"] <= time.time():
+                        table.delete_item(Key={"pk": part["pk"], "id": part["id"]})
         return
     try:
         claims = event.get("requestContext", {}).get("authorizer", {}).get("jwt", {}).get("claims", {})

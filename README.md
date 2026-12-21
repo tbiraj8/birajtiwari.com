@@ -12,12 +12,32 @@ Use Node.js 22 (`nvm use`), then `npm ci` and `npm start`. The local site runs a
 
 ```sh
 npm run build -- --configuration production
-node --test scripts/cloudfront.test.mjs
+node --test scripts/*.test.mjs
 ```
 
 Production output: `dist/client/browser/`. Critical-CSS and font inlining are
 disabled to avoid build-time font downloads and inline script event handlers
 that conflict with the Content Security Policy.
+
+## Search visibility and rollout
+
+Use the npm build command above. Its postbuild step adds readable public HTML
+and creates separate entry points for the private drive and the storage case
+study. Keep public/llm.txt and public/llms.txt identical. Both are public and
+must contain only information suitable for the portfolio. The workflow checks
+their links and verifies route metadata and the sitemap.
+
+For the first rollout, update the storage backend first, then publish the
+website build including storage.html and storage-project.html. Apply the
+updated infra/site.yaml routing function only after those objects are
+available. Check the live HTML for /, /projects/storage and /storage (noindex)
+and check that /robots.txt, /sitemap.xml, /llm.txt and /llms.txt return text
+or XML rather than an Angular shell. The last four routes should stay public.
+
+To measure search performance, compare equal 28-day periods in Search Console
+before and after release. Track clicks and impressions per public page, and
+separate name searches from technical queries. Raw HTTP requests also count
+bots, assets and repeat visits.
 
 ## Automatic deployment
 

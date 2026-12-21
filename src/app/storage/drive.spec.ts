@@ -38,8 +38,12 @@ describe('Drive sessions', () => {
     drive.destroy();
     sessionStorage.setItem(key, saved);
     drive = new Drive(() => {});
-    await drive.init(target, () => { void drive.list(''); });
-    await new Promise(resolve => setTimeout(resolve));
+    const restored = new Promise<void>((resolve, reject) => {
+      drive.init(target, () => {
+        drive.list('').then(() => resolve(), reject);
+      }).catch(reject);
+    });
+    await restored;
     expect(request.calls.mostRecent().args[1]?.headers).toEqual({
       Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'
     });

@@ -35,8 +35,8 @@ jobs:
       - name: Build Angular project
         run: npm run build -- --configuration production
 
-      - name: Check routing and redirect behavior
-        run: node --test scripts/cloudfront.test.mjs
+      - name: Check routing, crawler files and static HTML
+        run: node --test scripts/*.test.mjs
 
       - name: Check deployment artifact
         run: test -s dist/client/browser/index.html && test -s dist/client/browser/favicon.ico

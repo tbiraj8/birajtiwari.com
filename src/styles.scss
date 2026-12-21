@@ -3,3 +3,11 @@ body { margin: 0; font-family: 'Poppins', sans-serif; -webkit-font-smoothing: an
 * { box-sizing: border-box; }
 ::selection { background: #b3f5ce; color: #101820; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { line-height:1.5; }
+button,input,select,textarea { margin:0; font:inherit; }
+button:enabled,summary,select { cursor:pointer; }
+figure,p { margin:0 0 1rem; }
+h1,h2,h3 { line-height:1.2; font-weight:500; }
+button { text-transform:none; }
+[hidden] { display:none !important; }
+iframe { border:none; }

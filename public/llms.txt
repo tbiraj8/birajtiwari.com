@@ -1,0 +1,19 @@
+# Biraj Tiwari
+
+> Biraj Tiwari is a cloud engineer at Vanguard working on AI infrastructure, regional LLM gateways, and automated evaluation of AI agents.
+
+This is Biraj Tiwari’s personal engineering portfolio. For current roles and dates, use the portfolio and résumé. The private drive is a sign-in area. Its public engineering case study is available separately.
+
+## Engineering
+
+- [Portfolio](https://www.birajtiwari.com/): Professional background, tools, projects, and contact options.
+- [Engineering experience](https://www.birajtiwari.com/#experience): AI platform engineering and trade processing at Vanguard, plus earlier software engineering work at Caterpillar.
+- [Resumable uploads on AWS](https://www.birajtiwari.com/projects/storage): A personal project built with Angular, API Gateway, Lambda, S3, and DynamoDB. The interactive example shows how a client resumes a file upload after a dropped connection.
+- [Résumé (PDF)](https://www.birajtiwari.com/Biraj-Tiwari-Resume.pdf): Career history and technical skills.
+
+## Education and profiles
+
+- [About Biraj](https://www.birajtiwari.com/#about): Graduate studies in computer science at Georgia Tech and undergraduate computer science degree from the University of New Mexico.
+- [GitHub](https://github.com/tbiraj8): Public repositories.
+- [LinkedIn](https://www.linkedin.com/in/tbiraj/): Professional profile.
+- [Contact](https://www.birajtiwari.com/#contact): Project and professional inquiries.
