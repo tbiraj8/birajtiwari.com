@@ -38,7 +38,14 @@
         }
       </nav>
       @if (panel !== 'people' && panel !== 'history') {
-        <small><i class="fas fa-cloud"></i> {{ size(data.bytes) }} used (including bin)</small>
+        <small><i class="fas fa-cloud"></i> {{ size(data.bytes) }} used
+          @if (data.binBytes) { <br>Includes {{ size(data.binBytes) }} in the recycle bin }
+        </small>
+        @if (data.cleanupItems) {
+          <small role="status"><i class="fas fa-clock"></i> Pending deletion<br>
+            {{ data.cleanupItems }} {{ data.cleanupItems === 1 ? 'item' : 'items' }} · {{ size(data.cleanupBytes) }}
+          </small>
+        }
       }
     </aside>
     <section class="drive" [class.drag]="drag && editable" (dragover)="$event.preventDefault(); drag = true"
@@ -154,13 +161,15 @@
         <div [class.grid]="grid">
           @for (item of entries; track item.id) {
             <article>
-              <button class="name" [disabled]="panel === 'bin' || busy" (click)="open(item)" [title]="item.name">
+              <button class="name" [disabled]="panel === 'bin' || busy || pending.has(item.id)" (click)="open(item)" [title]="item.name">
                 <i [class]="'fas fa-' + icon(item)"></i><span>{{ item.name }}</span>
               </button>
               <small>{{ item.expires ? 'Expires ' : '' }}{{ (item.expires || item.modified) * 1000 | date:'mediumDate' }}
                 {{ item.kind === 'file' ? ' · ' + size(item.size) : '' }}</small>
               <div class="actions">
-                @if (item.expires) {
+                @if (pending.get(item.id); as status) {
+                  <small role="status">{{ status }}</small>
+                } @else if (item.expires) {
                   @if (mine) {
                     <button (click)="mutate('restore', { id: item.id })" [disabled]="busy">Restore</button>
                     <button class="danger" (click)="ask('Delete forever', item)" [disabled]="busy">Delete forever</button>

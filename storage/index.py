@@ -9,7 +9,7 @@ from urllib.parse import quote
 import boto3
 from boto3.dynamodb.types import TypeSerializer
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 ADMIN = os.environ["ADMIN"].lower()
 BUCKET = os.environ["BUCKET"]
@@ -85,6 +85,18 @@ def encode(values):
     return {k: TypeSerializer().serialize(v) for k, v in values.items()}
 
 
+def queue_delete(owner, item):
+    # The catalog already holds the irreversible decision. A dispatch failure
+    # leaves it available for the scheduled cleanup, even if the client exits.
+    try:
+        client = boto3.client("lambda", config=Config(
+            connect_timeout=1, read_timeout=2, retries={"max_attempts": 0}))
+        client.invoke(FunctionName=os.environ["AWS_LAMBDA_FUNCTION_NAME"], InvocationType="Event",
+                      Payload=json.dumps(dict(source="drive.delete", owner=owner, id=item)).encode())
+    except (ClientError, BotoCoreError) as error:
+        print("Deletion deferred to scheduled cleanup", type(error).__name__)
+
+
 def upload_history(email, body):
     # Store small, owner-only reports separately from the working file tree.
     pk = "uploads#" + email
@@ -127,9 +139,8 @@ class Drive:
     def revision(self):
         return (get(self.pk, "rev") or {}).get("value", 0)
 
-    def save(self, node, remove=False):
-        edit = ({"Delete": {"TableName": TABLE, "Key": encode({"pk": self.pk, "id": node["id"]})}}
-                if remove else {"Put": {"TableName": TABLE, "Item": encode(node)}})
+    def save(self, node):
+        edit = {"Put": {"TableName": TABLE, "Item": encode(node)}}
         db.transact_write_items(TransactItems=[edit, {"Update": {
             "TableName": TABLE, "Key": encode({"pk": self.pk, "id": "rev"}),
             "UpdateExpression": "SET #v = :next",
@@ -160,8 +171,23 @@ class Drive:
         return "files/" + self.owner + "/" + node["id"]
 
     def listing(self, body):
-        visible = [n for n in self.nodes.values() if self.visible(n["id"]) or
-                   (n["kind"] != "pending" and not n.get("purging") and n.get("expires", 0) > self.now)]
+        visible = []
+        used = bin_bytes = cleanup_bytes = cleanup_items = 0
+        for n in self.nodes.values():
+            if n["kind"] == "pending":
+                continue
+            root = self.nodes[self.ancestors(n["id"])[-1]]
+            size = n.get("size", 0)
+            if root.get("purging") or root.get("expires", self.now + 1) <= self.now:
+                cleanup_bytes += size
+                cleanup_items += 1
+                continue
+            used += size
+            if root.get("expires"):
+                bin_bytes += size
+                if n is not root:
+                    continue
+            visible.append(n)
         visible.sort(key=lambda n: n["id"])
         offset = body.get("offset", 0)
         require(type(offset) is int and offset >= 0)
@@ -169,7 +195,8 @@ class Drive:
         return {"items": [{k: v for k, v in n.items() if k not in ("pk", "version", "original", "etag")}
                           for n in visible[offset:offset+500]], "revision": self.rev,
                 "more": len(visible) > offset+500,
-                "bytes": sum(n.get("size", 0) for n in self.nodes.values() if n["kind"] == "file")}
+                "bytes": used, "binBytes": bin_bytes,
+                "cleanupBytes": cleanup_bytes, "cleanupItems": cleanup_items}
 
     def duplicate(self, parent, name, size, digest):
         # The app only writes single-PUT SSE-S3 objects. Their ETags can identify
@@ -253,8 +280,8 @@ class Drive:
             # Scheduled cleanup resumes if the request is interrupted.
             node.update(expires=self.now, purging=True)
             self.save(node)
-            self.remove_trees({item}, deadline=time.monotonic() + 15)
-            return {"deleting": item in self.nodes}
+            queue_delete(self.owner, item)
+            return {"deleting": True}
         if action == "complete" and node["kind"] == "file" and self.visible(item):
             return {"name": node["name"]}
         if action in ("restore", "complete"):
@@ -328,24 +355,38 @@ class Drive:
                 self.save(self.nodes[item])
         self.remove_trees(expired)
 
-    def remove_trees(self, expired, deadline=None):
-        for item in sorted(self.nodes, key=lambda i: len(self.ancestors(i)), reverse=True):
-            if deadline and time.monotonic() >= deadline:
-                return
-            if expired.isdisjoint(self.ancestors(item)):
-                continue
-            node = self.nodes[item]
-            if node["kind"] != "folder":
+    def remove_trees(self, expired):
+        # Only immutable, fenced trees can be removed. Keep parents until all
+        # children have been removed so worker retries can resume from any batch.
+        require(all(self.nodes[i].get("purging") and not self.nodes[i]["parent"]
+                    and self.nodes[i]["expires"] <= self.now for i in expired))
+        trees = [(len(path), item) for item in self.nodes
+                 if (path := self.ancestors(item))[-1] in expired]
+        trees.sort(reverse=True)
+        for start in range(0, len(trees), 90):
+            deletes, versions = [], []
+            for _, item in trees[start:start+90]:
+                node = self.nodes[item]
                 key = self.key(node)
                 if node["kind"] == "pending":
-                    versions = s3.list_object_versions(Bucket=BUCKET, Prefix=key).get("Versions", [])
-                    for v in versions:
+                    for v in s3.list_object_versions(Bucket=BUCKET, Prefix=key).get("Versions", []):
                         if v["Key"] == key:
-                            s3.delete_object(Bucket=BUCKET, Key=key, VersionId=v["VersionId"])
-                else:
-                    s3.delete_object(Bucket=BUCKET, Key=key, VersionId=node["version"])
-            self.save(node, remove=True)
-            del self.nodes[item]
+                            versions.append(dict(Key=key, VersionId=v["VersionId"]))
+                elif node["kind"] == "file":
+                    versions.append(dict(Key=key, VersionId=node["version"]))
+                deletes.append({"Delete": {"TableName": TABLE, "Key": encode(dict(pk=self.pk, id=item))}})
+            for offset in range(0, len(versions), 1000):
+                result = s3.delete_objects(Bucket=BUCKET, Delete={
+                    "Objects": versions[offset:offset+1000], "Quiet": True})
+                if result.get("Errors"):
+                    raise RuntimeError("Version deletion incomplete")
+            # No writer can reattach these IDs after the root was fenced.
+            # Increment atomically so unrelated uploads cannot starve cleanup.
+            db.transact_write_items(TransactItems=deletes + [{"Update": {
+                "TableName": TABLE, "Key": encode(dict(pk=self.pk, id="rev")),
+                "UpdateExpression": "ADD #v :one", "ExpressionAttributeNames": {"#v": "value"},
+                "ExpressionAttributeValues": encode({":one": 1}),
+            }}])
 
 
 def dispatch(email, body):
@@ -371,6 +412,13 @@ def dispatch(email, body):
 
 
 def handler(event, context):
+    if event.get("source") == "drive.delete":
+        drive = Drive(gmail(event["owner"]))
+        item = event["id"]
+        node = drive.nodes.get(item)
+        if node and node.get("purging") and node["kind"] != "pending":
+            drive.remove_trees({item})
+        return
     if event.get("source") == "aws.events":
         for owner in [ADMIN] + [u["id"] for u in records(USERS)]:
             Drive(owner).purge()

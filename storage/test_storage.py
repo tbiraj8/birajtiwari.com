@@ -172,10 +172,65 @@ class StorageTests(unittest.TestCase):
         self.call(ALICE, "delete", 409, id=sub, confirm=True)
         expiry = self.api.Drive(ALICE).nodes[folder]["expires"]
         self.call(ADMIN, "delete", 403, owner=ALICE, id=folder, confirm=True, expires=int(expiry))
-        self.call(ALICE, "delete", id=folder, confirm=True, expires=int(expiry))
+        before = self.call(ALICE, "list")
+        self.assertEqual((before["bytes"], before["binBytes"]), (6, 3))
+        with patch.object(self.api, "queue_delete") as submit:
+            self.call(ALICE, "delete", id=folder, confirm=True, expires=int(expiry))
+            submit.assert_called_once_with(ALICE, folder)
+        during = self.call(ALICE, "list")
+        self.assertEqual((during["bytes"], during["binBytes"]), (3, 0))
+        self.assertEqual((during["cleanupBytes"], during["cleanupItems"]), (3, 3))
+        self.call(ALICE, "restore", 409, id=folder)
+        event = dict(source="drive.delete", owner=ALICE, id=folder)
+        self.api.handler(dict(event, id=other), None)
+        with patch.object(self.api.s3, "delete_objects", return_value={"Errors": [{"Code": "Denied"}]}):
+            with self.assertRaises(RuntimeError):
+                self.api.handler(event, None)
+        self.assertEqual(self.call(ALICE, "list")["cleanupItems"], 3)
+        self.api.handler(event, None)
+        self.api.handler(event, None)
+        self.assertEqual(self.call(ALICE, "list")["cleanupItems"], 0)
         self.call(ALICE, "restore", 404, id=folder)
         self.assertEqual(list(self.api.Drive(ALICE).nodes), [other])
         self.assertEqual(len(self.api.s3.list_object_versions(Bucket=self.api.BUCKET)["Versions"]), 1)
+
+    def test_async_dispatch_and_scheduled_recovery(self):
+        item = self.upload()
+        self.call(ALICE, "trash", id=item)
+        expiry = self.call(ALICE, "list")["items"][0]["expires"]
+        with patch.dict(os.environ, AWS_LAMBDA_FUNCTION_NAME="drive"), patch.object(boto3, "client") as client:
+            invoke = client.return_value.invoke
+            invoke.side_effect = self.api.BotoCoreError()
+            self.call(ALICE, "delete", id=item, confirm=True, expires=expiry)
+            self.assertEqual(invoke.call_args.kwargs["InvocationType"], "Event")
+            self.assertEqual(json.loads(invoke.call_args.kwargs["Payload"]),
+                             dict(source="drive.delete", owner=ALICE, id=item))
+        report = self.call(ALICE, "list")
+        self.assertEqual((report["items"], report["bytes"], report["cleanupBytes"]), ([], 0, 3))
+        self.api.handler({"source": "aws.events"}, None)
+        self.assertEqual(self.call(ALICE, "list")["cleanupBytes"], 0)
+
+    def test_large_delete_resumes_after_interrupted_batch(self):
+        folder = self.call(ALICE, "folder", name="tree")["id"]
+        with self.api.table.batch_writer() as writer:
+            for i in range(100):
+                writer.put_item(Item=dict(pk="drive#" + ALICE, id=str(i), kind="folder", parent=folder))
+        self.call(ALICE, "trash", id=folder)
+        expiry = self.call(ALICE, "list")["items"][0]["expires"]
+        with patch.object(self.api, "queue_delete"):
+            self.call(ALICE, "delete", id=folder, confirm=True, expires=expiry)
+        event = dict(source="drive.delete", owner=ALICE, id=folder)
+        write = self.api.db.transact_write_items
+        def interrupt(TransactItems):
+            if len(TransactItems) < 90:
+                raise RuntimeError()
+            return write(TransactItems=TransactItems)
+        with patch.object(self.api.db, "transact_write_items", side_effect=interrupt):
+            with self.assertRaises(RuntimeError):
+                self.api.handler(event, None)
+        self.assertEqual(self.call(ALICE, "list")["cleanupItems"], 11)
+        self.api.handler(event, None)
+        self.assertEqual(self.api.Drive(ALICE).nodes, {})
 
     def test_report_permissions_and_expiration(self):
         report = dict(batch="1800000000000-"+"a"*36, part=0, rows=[

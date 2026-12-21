@@ -17,6 +17,9 @@ export interface Listing {
   owner: string;
   admin: boolean;
   bytes: number;
+  binBytes?: number;
+  cleanupBytes?: number;
+  cleanupItems?: number;
   more: boolean;
   revision: number;
 }
@@ -31,6 +34,8 @@ declare global {
   interface Window { google?: { accounts: { id: GoogleIdentity } } }
 }
 
+class ListingChanged extends Error {}
+
 export class Drive {
   private token = '';
   private endpoint = '';
@@ -41,6 +46,7 @@ export class Drive {
   private session = '';
   private verified = false;
   private expiresAt = 0;
+  private sessionKey = '';
 
   get signal() { return this.abort.signal; }
 
@@ -55,6 +61,7 @@ export class Drive {
     }
     this.endpoint = 'https://' + config.apiId + '.execute-api.us-east-1.amazonaws.com/drive';
     this.bucket = 'https://' + config.bucket + '.s3.us-east-1.amazonaws.com';
+    this.sessionKey = 'biraj-storage-' + config.clientId;
     if (!window.google?.accounts?.id) {
       await new Promise<void>((resolve, reject) => {
         const script = document.createElement('script');
@@ -66,25 +73,39 @@ export class Drive {
     }
     const google = window.google!.accounts.id;
     const signIn = (credential: string, session: string) => {
-      if (this.token) return;
+      if (this.token || !credential || !session) return;
       // This timer only clears the UI. The API verifies every credential and allowlist entry.
-      const payload = credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-      this.expiresAt = JSON.parse(atob(payload)).exp * 1000;
-      if (!(this.expiresAt > Date.now())) return;
+      try {
+        const payload = credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        this.expiresAt = JSON.parse(atob(payload)).exp * 1000;
+      } catch { return; }
+      if (!Number.isFinite(this.expiresAt) || this.expiresAt <= Date.now()) return;
       this.token = credential;
       this.session = session;
       this.abort = new AbortController();
       this.expiry = window.setTimeout(() => this.logout(false), this.expiresAt - Date.now());
       signedIn();
+      return true;
     };
     google.initialize({
       client_id: config.clientId,
       callback: ({ credential }) => signIn(credential, crypto.randomUUID())
     });
     google.renderButton(target, { theme: 'outline', size: 'large', shape: 'pill', text: 'signin_with' });
-    // Only an already verified tab responds. No token is written to disk.
+    // Run after the component finishes setting up the login button. Restoring
+    // from this tab still requires a successful authenticated list request.
+    try {
+      const saved = sessionStorage.getItem(this.sessionKey);
+      if (saved) {
+        const { token, session } = JSON.parse(saved);
+        window.setTimeout(() => {
+          if (!this.signal.aborted && !this.token && !signIn(token, session)) this.forgetSession();
+        });
+      }
+    } catch { this.forgetSession(); }
+    // Only an already verified tab responds.
     if (typeof BroadcastChannel !== 'undefined') {
-      const channel = this.channel = new BroadcastChannel('biraj-storage-' + config.clientId);
+      const channel = this.channel = new BroadcastChannel(this.sessionKey);
       const request = crypto.randomUUID();
       const until = Date.now() + 3000;
       channel.onmessage = ({ data }) => {
@@ -96,8 +117,14 @@ export class Drive {
           this.logout(false);
         }
       };
-      channel.postMessage({ type: 'request', request });
+      window.setTimeout(() => {
+        if (this.channel === channel && !this.token) channel.postMessage({ type: 'request', request });
+      });
     }
+  }
+
+  private forgetSession() {
+    try { sessionStorage.removeItem(this.sessionKey); } catch { /* Storage disabled. */ }
   }
 
   destroy() {
@@ -107,6 +134,7 @@ export class Drive {
   }
 
   logout(notify = true) {
+    this.forgetSession();
     if (notify && this.session) this.channel?.postMessage({ type: 'logout', session: this.session });
     this.session = '';
     this.verified = false;
@@ -134,6 +162,12 @@ export class Drive {
         : 'You are not authorized to access File Storage. Please sign in again or contact the site owner for access.');
     }
     const result = await response.json();
+    signal.throwIfAborted();
+    if (action === 'list' && response.status === 409 && 'offset' in fields) {
+      // A worker may have advanced the revision. Retrying this offset would
+      // keep requesting the same obsolete snapshot.
+      throw new ListingChanged(result.error);
+    }
     if (attempt < 4 && (response.status === 429 ||
         (response.status === 409 && result.error?.startsWith('Drive changed')))) {
       await new Promise(resolve => setTimeout(resolve, 200 * 2 ** attempt + Math.random() * 150));
@@ -145,16 +179,28 @@ export class Drive {
     return result;
   }
 
-  async list(owner: string) {
+  async list(owner: string, attempt = 0): Promise<Listing> {
+    const signal = this.signal;
     const page = await this.call<Listing>('list', { owner });
-    while (page.more) {
-      const next = await this.call<Listing>('list', {
-        owner, revision: page.revision, offset: page.items.length
-      });
-      page.items.push(...next.items);
-      page.more = next.more;
+    try {
+      while (page.more) {
+        signal.throwIfAborted();
+        const next = await this.call<Listing>('list', {
+          owner, revision: page.revision, offset: page.items.length
+        });
+        page.items.push(...next.items);
+        page.more = next.more;
+      }
+    } catch (err) {
+      signal.throwIfAborted();
+      if (err instanceof ListingChanged && attempt < 2) return this.list(owner, attempt + 1);
+      throw err;
     }
+    signal.throwIfAborted();
     this.verified = true;
+    try {
+      sessionStorage.setItem(this.sessionKey, JSON.stringify({ token: this.token, session: this.session }));
+    } catch { /* Keep this session in memory if the browser blocks storage. */ }
     return page;
   }
 

@@ -40,6 +40,32 @@ describe('File Storage', () => {
     expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it('closes confirmation immediately, keeps navigation usable and reports a failed delete', async () => {
+    const { fixture } = await setup();
+    const component = fixture.componentInstance;
+    const owner = 'test@gmail.com';
+    const item = { id: 'folder', kind: 'folder' as const, name: 'Photos', expires: 42, parent: '', modified: 1 };
+    component.data = { admin: false, email: owner, owner, more: false, revision: 1, bytes: 0, items: [item] };
+    component.panel = 'bin';
+    fixture.detectChanges();
+    let reject!: (err: Error) => void;
+    const call = spyOn(Drive.prototype, 'call').and.returnValue(new Promise((_, fail) => reject = fail));
+    component.ask('Delete forever', item);
+    component.confirm();
+    fixture.detectChanges();
+    expect(component.busy).toBeFalse();
+    expect(fixture.nativeElement.querySelector('dialog').open).toBeFalse();
+    expect(fixture.nativeElement.textContent).toContain('Requesting deletion');
+    component.mutate('restore', { id: item.id });
+    expect(call).toHaveBeenCalledOnceWith('delete', { id: item.id, confirm: true, expires: 42 });
+    reject(new Error('Refresh the bin'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(component.pending.size).toBe(0);
+    expect(fixture.nativeElement.textContent).toContain('Refresh the bin');
+    expect(fixture.nativeElement.textContent).toContain('Restore');
+  });
+
   it('previews Apple edits as plain text using the selected owner and a bounded request', async () => {
     const { fixture, run } = await setup();
     const owner = 'member@gmail.com';

@@ -21,9 +21,13 @@ export class StorageComponent implements OnInit, OnDestroy {
   private zone = inject(NgZone);
   private sanitizer = inject(DomSanitizer);
   private downloads = new Set<string>();
+  readonly pending = new Map<string, string>();
+  private cleanupTimer?: number;
   private drive = new Drive(() => this.zone.run(() => {
     this.close();
     this.downloads.clear();
+    this.pending.clear();
+    clearTimeout(this.cleanupTimer);
     this.data = undefined;
     this.members = [];
     this.batch = undefined;
@@ -62,7 +66,7 @@ export class StorageComponent implements OnInit, OnDestroy {
 
   @HostListener('window:beforeunload', ['$event'])
   warnOnLeave(event: BeforeUnloadEvent) {
-    if (this.batch?.running) {
+    if (this.batch?.running || this.pending.size) {
       event.preventDefault();
       event.returnValue = true;
     }
@@ -76,7 +80,14 @@ export class StorageComponent implements OnInit, OnDestroy {
 
   ngOnInit() {
     void this.run(() => this.drive.init(this.google.nativeElement, () =>
-      this.zone.run(() => this.run(() => this.load('')))));
+      this.zone.run(() => this.run(async () => {
+        try { await this.load(''); }
+        catch (error) {
+          // A transient list error must not leave the login button unresponsive.
+          if (!this.drive.signal.aborted) this.drive.logout(false);
+          throw error;
+        }
+      }))));
   }
 
   ngOnDestroy() { this.drive.destroy(); }
@@ -145,9 +156,31 @@ export class StorageComponent implements OnInit, OnDestroy {
     return 'file-lines';
   }
 
-  private async load(owner = this.data?.owner || '') {
-    this.data = await this.drive.list(owner);
+  private async load(owner = this.data?.owner || '', background = false) {
+    const page = await this.drive.list(owner);
+    // A slow update in another panel must never switch the selected drive.
+    if (background && this.data?.owner !== page.owner) return;
+    if (this.data?.owner === page.owner && page.revision < this.data.revision) return;
+    const finished = this.data?.owner === page.owner && this.data.cleanupItems && !page.cleanupItems;
+    this.data = page;
     if (!this.data.items.some(i => i.id === this.parent && !i.expires)) this.parent = '';
+    if (finished) this.notice = 'Background deletion complete.';
+    this.watchCleanup();
+  }
+
+  private watchCleanup(delay = 4000) {
+    clearTimeout(this.cleanupTimer);
+    const page = this.data;
+    if (!page?.cleanupItems) return;
+    this.cleanupTimer = window.setTimeout(async () => {
+      if (!document.hidden && !this.busy) {
+        try { await this.load(page.owner, true); }
+        catch { /* Keep the last confirmed totals and retry while signed in. */ }
+      }
+      if (this.data?.owner === page.owner && this.data.cleanupItems === page.cleanupItems) {
+        this.watchCleanup(Math.min(delay * 2, 120000));
+      }
+    }, delay);
   }
 
   reset(panel: Panel, parent = '') {
@@ -231,11 +264,39 @@ export class StorageComponent implements OnInit, OnDestroy {
     }
   }
 
-  mutate(action: string, fields: object) {
+  private async background(id: string, status: string, task: () => Promise<void>) {
+    if (this.pending.has(id)) return;
+    this.pending.set(id, status);
+    this.error = '';
+    const signal = this.drive.signal;
+    try { await task(); }
+    catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      this.error = err instanceof Error ? err.message : 'Please retry.';
+    } finally {
+      if (signal === this.drive.signal) this.pending.delete(id);
+    }
+  }
+
+  mutate(action: string, fields: { id?: string; [key: string]: unknown }) {
+    const status: Record<string, string> = {
+      delete: 'Requesting deletion…', trash: 'Moving to bin…', restore: 'Restoring…', star: 'Saving…'
+    };
+    if (fields.id && status[action] && this.data && this.mine) {
+      const owner = this.data.owner;
+      if (this.action) this.close();
+      this.notice = '';
+      void this.background(fields.id, status[action], async () => {
+        await this.drive.call(action, fields);
+        if (this.data?.owner !== owner) return;
+        if (action === 'delete') this.notice = 'Deletion accepted. You can close this tab.';
+        await this.load(owner, true);
+      });
+      return;
+    }
     void this.run(async () => {
-      const result = await this.drive.call<{ deleting?: boolean }>(action, fields);
-      this.notice = action === 'delete'
-        ? (result.deleting ? 'Deletion is continuing in the background.' : 'Permanently deleted.') : '';
+      await this.drive.call(action, fields);
+      this.notice = '';
       this.close();
       await this.load();
     });
@@ -274,7 +335,7 @@ export class StorageComponent implements OnInit, OnDestroy {
   download(item: Entry) {
     if (this.downloads.has(item.id) &&
         !window.confirm('You already requested “' + item.name + '” in this tab. Download it again?')) return;
-    void this.run(async () => {
+    void this.background(item.id, 'Preparing download…', async () => {
       const { url } = await this.drive.call<{ url: string }>('download', { id: item.id, owner: this.data!.owner });
       const link = document.createElement('a');
       link.href = url;

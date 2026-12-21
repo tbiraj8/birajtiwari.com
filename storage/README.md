@@ -11,12 +11,13 @@ the subject and files. Reapproval restores access to that same account.
 Every user edits their own drive. The administrator can browse other drives,
 see their bin entries, preview active files and download them. The admin cannot
 edit another drive through the application. There are no public sharing links.
-The web client keeps the Google credential in memory. It does not store a
-login cookie or write the token to local storage. A new tab requests the
-active session over a same-origin BroadcastChannel. After a successful list,
-an open tab can answer until the Google token expires. The new tab must still
-pass API and allowlist checks. Explicit sign-out clears tabs sharing that
-session. Closing the last tab or refreshing it alone requires signing in again.
+After a successful list the browser saves the Google ID token and session ID
+in tab-scoped sessionStorage so the session survives refresh. Same-origin
+scripts can read it. Keep the site's script policy restrictive. If storage
+is blocked, the session stays in memory. A new tab can request a verified
+session over BroadcastChannel. Both paths require fresh API and allowlist
+checks and respect the original Google expiry. Signing out clears the saved
+session and tells other open tabs sharing that session to sign out.
 
 ## Working with batches
 
@@ -40,8 +41,15 @@ session. Closing the last tab or refreshing it alone requires signing in again.
   is saved can leave the report incomplete.
 - Starred tracks favorites. Recent shows files modified in the past 30 days.
   Delete forever requires confirmation on a top-level recycle-bin item.
-  It prevents restore immediately and removes the stored object versions
-  child-first. Daily cleanup resumes any unfinished deletions.
+  Wait for acceptance before closing the tab. The API blocks restore and
+  invokes the same Lambda asynchronously with the owner and item ID. Only
+  a previously marked root can be processed. The worker deletes pinned
+  versions in batches and commits catalog removals child-first. Daily
+  cleanup resumes unfinished deletions if dispatch or execution fails.
+- Used space includes live files and recoverable trash, including nested
+  files in trashed folders. Pending deletion is tracked separately until
+  cleanup finishes. Abandoned uploads are excluded and expire after a day.
+  This is a catalog view, not a measure of billed S3 storage.
 
 ## Configure Google
 
