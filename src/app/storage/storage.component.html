@@ -31,6 +31,9 @@
         <button [class.current]="panel === 'files' && mine" (click)="show('files')"><i class="fas fa-hard-drive"></i> My files</button>
         <button [class.current]="panel === 'starred'" (click)="show('starred')"><i class="fas fa-star"></i> Starred</button>
         <button [class.current]="panel === 'recent'" (click)="show('recent')"><i class="fas fa-clock"></i> Recent</button>
+        @if (mine) {
+          <button [class.current]="panel === 'duplicates'" (click)="scan()" [disabled]="busy || scanning"><i class="fas fa-clone"></i> Duplicates</button>
+        }
         <button [class.current]="panel === 'history'" (click)="show('history')"><i class="fas fa-arrow-up-from-bracket"></i> Upload history</button>
         <button [class.current]="panel === 'bin' && mine" (click)="show('bin')"><i class="fas fa-trash-can"></i> Recycle bin</button>
         @if (data.admin) {
@@ -50,46 +53,88 @@
     </aside>
     <section class="drive" [class.drag]="drag && editable" (dragover)="$event.preventDefault(); drag = true"
       (dragleave)="drag = false" (drop)="drop($event)">
-      @if (batch; as transfer) {
-        <section class="transfers" aria-label="Current upload">
-          @let counts = uploadCounts;
+      @if (batch || jobs.length || data.cleanupItems || pending.size) {
+        <section class="transfers" aria-label="Activity center">
           <div class="batch-head">
-            <strong role="status">{{ transfer.running ? 'Uploading' : 'Upload summary' }} · {{ counts.done }} of {{ counts.total }}</strong>
-            @if (transfer.running) {
-              <button (click)="transfer.cancel.abort()" [disabled]="transfer.cancel.signal.aborted">
-                {{ transfer.cancel.signal.aborted ? 'Stopping…' : 'Cancel remaining' }}
-              </button>
-            } @else {
-              @if (counts.failed || counts.cancelled) { <button (click)="retry()" [disabled]="busy">Retry unfinished</button> }
-              <button (click)="batch = undefined" aria-label="Dismiss upload summary"><i class="fas fa-xmark"></i></button>
+            <strong>Activity center</strong>
+            @if (collapsed) {
+              @for (job of jobs; track job) {
+                @if (job.running) { <small>{{ job.label }} · {{ job.done }}/{{ job.total }}</small> }
+              }
             }
+            @if (batch?.running) { <small>Uploading · {{ uploadCounts.done }}/{{ uploadCounts.total }}</small> }
+            @if (data.cleanupItems) { <small>Deleting · {{ data.cleanupItems }} left</small> }
+            <button (click)="collapsed = !collapsed" [attr.aria-expanded]="!collapsed">{{ collapsed ? 'Show activity' : 'Minimize' }}</button>
           </div>
-          @if (transfer.running) {
-            <progress [value]="counts.done" [max]="counts.total" aria-label="Completed files"></progress>
-          }
-          <div class="counts">
-            <button [class.current]="!resultFilter" (click)="resultFilter = ''">All</button>
-            @for (status of outcomes; track status) {
-              <button [class.current]="resultFilter === status" (click)="resultFilter = status">
-                {{ counts[status] }} {{ status }}
-              </button>
+          @if (!collapsed) {
+            @if (data.cleanupItems) {
+              <div class="result"><span>Permanent deletion <small>{{ size(data.cleanupBytes) }} remaining · runs after you close this tab</small></span>
+                <b>{{ data.cleanupItems }} remaining</b></div>
+              <progress [max]="data.cleanupTotal || data.cleanupItems" [value]="(data.cleanupTotal || data.cleanupItems) - data.cleanupItems" aria-label="Items deleted"></progress>
             }
-          </div>
-          <div class="results">
-            @for (row of resultRows; track row) {
+            @for (job of jobs; track job) {
               <div class="result">
-                <span>{{ row.path }} @if (row.detail) { <small>{{ row.detail }}</small> }</span>
-                <b [class]="row.status">{{ row.status === 'uploading' ? row.percent + '%' : row.status }}</b>
+                <span>{{ job.label }} · {{ job.done }} of {{ job.total }}
+                  <small>{{ job.cancel.signal.aborted ? 'Stopped' : job.running ? 'In progress' : job.failures.length ? 'Finished with errors' : 'Complete' }}</small>
+                </span>
+                @if (job.running) {
+                  <button (click)="job.cancel.abort()">Stop</button>
+                } @else {
+                  <button (click)="jobs.splice($index, 1)" aria-label="Dismiss activity"><i class="fas fa-xmark"></i></button>
+                }
               </div>
-            } @empty { <small>No matching files.</small> }
-          </div>
-          @if (transfer.warning) { <div role="alert">{{ transfer.warning }}</div> }
+              @if (job.running) { <progress [value]="job.done" [max]="job.total" [attr.aria-label]="job.label"></progress> }
+              @if (job.failures.length) {
+                <details><summary>{{ job.failures.length }} errors</summary>
+                  @for (failure of job.failures; track $index) { <p>{{ failure }}</p> }
+                </details>
+              }
+            }
+            @if (!jobs.length && !batch && !data.cleanupItems && pending.size) { <small>Processing {{ pending.size }} requests…</small> }
+            @if (batch; as transfer) {
+              <section class="transfers" aria-label="Current upload">
+                @let counts = uploadCounts;
+                <div class="batch-head">
+                  <strong role="status">{{ transfer.running ? 'Uploading' : 'Upload summary' }} · {{ counts.done }} of {{ counts.total }}</strong>
+                  @if (transfer.running) {
+                    <button (click)="transfer.cancel.abort()" [disabled]="transfer.cancel.signal.aborted">
+                      {{ transfer.cancel.signal.aborted ? 'Stopping…' : 'Cancel remaining' }}
+                    </button>
+                  } @else {
+                    @if (counts.failed || counts.cancelled) { <button (click)="retry()" [disabled]="busy">Retry unfinished</button> }
+                    <button (click)="batch = undefined" aria-label="Dismiss upload summary"><i class="fas fa-xmark"></i></button>
+                  }
+                </div>
+                @if (transfer.running) {
+                  <progress [value]="transfer.progress" max="100" aria-label="Upload progress"></progress>
+                  <small>Keep this tab open. To resume files over 16 MiB, retry or reselect the same files in this folder within 24 hours.</small>
+                }
+                <div class="counts">
+                  <button [class.current]="!resultFilter" (click)="resultFilter = ''">All</button>
+                  @for (status of outcomes; track status) {
+                    <button [class.current]="resultFilter === status" (click)="resultFilter = status">
+                      {{ counts[status] }} {{ status }}
+                    </button>
+                  }
+                </div>
+                <div class="results">
+                  @for (row of resultRows; track row) {
+                    <div class="result">
+                      <span>{{ row.path }} @if (row.detail) { <small>{{ row.detail }}</small> }</span>
+                      <b [class]="row.status">{{ row.status === 'uploading' ? row.percent + '%' : row.status }}</b>
+                    </div>
+                  } @empty { <small>No matching files.</small> }
+                </div>
+                @if (transfer.warning) { <div role="alert">{{ transfer.warning }}</div> }
+              </section>
+            }
+          }
         </section>
       }
       @if (notice) { <div class="confirmation" role="status">{{ notice }}</div> }
       @if (panel === 'history') {
         <div class="bar"><h1>Upload history</h1><button (click)="show('history')" aria-label="Refresh upload history"><i class="fas fa-rotate-right"></i></button></div>
-        <p>Reports are private to your account for 30 days. To resume an older upload, select the same files or folder in the same location. Matching files are skipped.</p>
+        <p>Reports are private to your account for 30 days. Reselect the same files in the same location within 24 hours to resume large uploads from saved 16 MiB chunks. Matching files are skipped.</p>
         @for (report of reports; track report) {
           <details>
             <summary>
@@ -123,18 +168,20 @@
           </div>
         } @empty { <p>No other accounts have been approved.</p> }
       } @else {
-        <div class="bar">
-          <input type="search" [(ngModel)]="search" aria-label="Search files" placeholder="Search files and folders">
-          <select class="sort" [(ngModel)]="sort" aria-label="Sort files">
-            <option value="name">Name A–Z</option>
-            <option value="date">Newest first</option>
-            <option value="size">Largest first</option>
-          </select>
-          <button (click)="refresh()" title="Refresh" aria-label="Refresh"><i class="fas fa-rotate-right"></i></button>
-          <button (click)="grid = !grid" [title]="grid ? 'List view' : 'Grid view'" [attr.aria-label]="grid ? 'List view' : 'Grid view'">
-            <i class="fas" [class.fa-list]="grid" [class.fa-table-cells-large]="!grid"></i>
-          </button>
-        </div>
+        @if (panel !== 'duplicates') {
+          <div class="bar">
+            <input type="search" (ngModelChange)="checked.clear()" [(ngModel)]="search" aria-label="Search files" placeholder="Search files and folders">
+            <select class="sort" [(ngModel)]="sort" aria-label="Sort files">
+              <option value="name">Name A–Z</option>
+              <option value="date">Newest first</option>
+              <option value="size">Largest first</option>
+            </select>
+            <button (click)="refresh()" title="Refresh" aria-label="Refresh"><i class="fas fa-rotate-right"></i></button>
+            <button (click)="grid = !grid" [title]="grid ? 'List view' : 'Grid view'" [attr.aria-label]="grid ? 'List view' : 'Grid view'">
+              <i class="fas" [class.fa-list]="grid" [class.fa-table-cells-large]="!grid"></i>
+            </button>
+          </div>
+        }
         <div class="bar crumbs">
           @if (!mine) {
             <button (click)="show('people')">Access</button> / {{ data.owner }} · Read only
@@ -158,45 +205,102 @@
         }
         @if (panel === 'bin') { <p>Items are permanently deleted after 30 days.</p> }
         @if (panel === 'recent') { <p>Files modified in the last 30 days.</p> }
-        <div [class.grid]="grid">
-          @for (item of entries; track item.id) {
-            <article>
-              <button class="name" [disabled]="panel === 'bin' || busy || pending.has(item.id)" (click)="open(item)" [title]="item.name">
-                <i [class]="'fas fa-' + icon(item)"></i><span>{{ item.name }}</span>
-              </button>
-              <small>{{ item.expires ? 'Expires ' : '' }}{{ (item.expires || item.modified) * 1000 | date:'mediumDate' }}
-                {{ item.kind === 'file' ? ' · ' + size(item.size) : '' }}</small>
-              <div class="actions">
-                @if (pending.get(item.id); as status) {
-                  <small role="status">{{ status }}</small>
-                } @else if (item.expires) {
-                  @if (mine) {
-                    <button (click)="mutate('restore', { id: item.id })" [disabled]="busy">Restore</button>
-                    <button class="danger" (click)="ask('Delete forever', item)" [disabled]="busy">Delete forever</button>
-                  }
-                } @else {
-                  @if (item.kind === 'file') {
-                    <button (click)="open(item)" [disabled]="busy" title="Preview" [attr.aria-label]="'Preview ' + item.name"><i class="fas fa-eye"></i></button>
-                    <button (click)="download(item)" title="Download" [attr.aria-label]="'Download ' + item.name"><i class="fas fa-download"></i></button>
-                  }
-                  @if (mine) {
-                    <button (click)="mutate('star', { id: item.id, starred: !item.starred })" [disabled]="busy" [title]="item.starred ? 'Unstar' : 'Star'"
-                      [attr.aria-label]="(item.starred ? 'Unstar ' : 'Star ') + item.name" [attr.aria-pressed]="!!item.starred"><i class="fa-star" [class.fas]="item.starred" [class.far]="!item.starred"></i></button>
-                    <button (click)="ask('Rename', item)" title="Rename" [attr.aria-label]="'Rename ' + item.name"><i class="fas fa-pen"></i></button>
-                    <button (click)="ask('Move', item)" title="Move" [attr.aria-label]="'Move ' + item.name"><i class="fas fa-folder-open"></i></button>
-                    <button (click)="ask('Move to bin', item)" title="Move to bin" [attr.aria-label]="'Move to bin ' + item.name"><i class="fas fa-trash-can"></i></button>
-                  }
+        @if (panel === 'duplicates') {
+          <div class="bar">
+            @if (scanning) { <strong role="status">Comparing files…</strong> }
+            @else {
+              @if (duplicatesRevision >= 0) {
+                <strong>{{ groups.length }} matching groups · {{ size(savings) }} potential savings</strong>
+              }
+              <button (click)="scan()">Scan again</button>
+              @if (groups.length) { <button (click)="selectCopies()">Select extra copies</button> }
+            }
+          </div>
+          @if (groups.length) { <p>Matches use file size and checksum. “Select extra copies” keeps the earliest modified file in each group unchecked. Space is reclaimed after permanent deletion.</p> }
+        }
+        @let visible = visibleItems;
+        @if (visible.length && (mine || panel !== 'bin')) {
+          <div class="bar selectbar">
+            <label><input type="checkbox" [checked]="checked.size === visible.length" [indeterminate]="checked.size > 0 && checked.size < visible.length"
+              [disabled]="busy || pending.size > 0" (change)="selectAll()"> Select all</label>
+            @if (checked.size) {
+              <strong>{{ checked.size }} selected</strong>
+              @if (panel === 'bin') {
+                <button (click)="bulk('restore')" [disabled]="busy || pending.size > 0">Restore selected</button>
+                <button class="danger" (click)="askBulk('Delete forever')" [disabled]="busy || pending.size > 0">Delete forever</button>
+              } @else {
+                <button (click)="zip()">Download ZIP</button>
+                @if (mine) {
+                  <button (click)="askBulk('Move')" [disabled]="busy || pending.size > 0">Move selected</button>
+                  <button (click)="askBulk('Move to bin')" [disabled]="busy || pending.size > 0">Move selected to bin</button>
                 }
-              </div>
-            </article>
+              }
+              <button (click)="checked.clear()">Clear</button>
+            }
+          </div>
+        }
+        @if (panel === 'duplicates') {
+          @for (group of groups; track group) {
+            <section class="dupes">
+              <strong>{{ group.length }} copies · {{ size((group[0].size || 0) * (group.length - 1)) }} reclaimable</strong>
+              @for (item of group; track item.id) {
+                <article [class.picked]="checked.has(item.id)">
+                  <input type="checkbox" [checked]="checked.has(item.id)" [attr.aria-label]="'Select ' + item.name" (change)="toggle(item.id)" [disabled]="pending.size > 0">
+                  <button class="name" (click)="open(item)"><span>{{ item.name }}<small>{{ locationOf(item) }}</small></span></button>
+                  <small>{{ item.modified * 1000 | date:'mediumDate' }} · {{ size(item.size) }}</small>
+                </article>
+              }
+            </section>
           } @empty {
-            <div class="empty">
-              <i class="fas fa-folder-open"></i>
-              <h2>{{ search ? 'No matches' : panel === 'bin' ? 'Your recycle bin is empty' : 'No files here yet' }}</h2>
-              @if (editable && !search) { <p>Drop files here or use Upload files. Up to 5 GB per file.</p> }
-            </div>
+            @if (!scanning) { <p>{{ duplicatesRevision < 0 ? 'Scan to refresh matches.' : 'No matching files found.' }}</p> }
           }
-        </div>
+        } @else {
+          <div [class.grid]="grid">
+            @for (item of visible; track item.id) {
+              <article [class.picked]="checked.has(item.id)">
+                @if (mine || !item.expires) {
+                  <input type="checkbox" [checked]="checked.has(item.id)" [attr.aria-label]="'Select ' + item.name" (change)="toggle(item.id)" [disabled]="busy || pending.has(item.id)">
+                }
+                <button class="name" [disabled]="panel === 'bin' || busy || pending.has(item.id)" (click)="open(item)" [title]="item.name">
+                  <i [class]="'fas fa-' + icon(item)"></i><span>{{ item.name }}</span>
+                </button>
+                <small>{{ item.expires ? 'Expires ' : '' }}{{ (item.expires || item.modified) * 1000 | date:'mediumDate' }}
+                  {{ item.kind === 'file' ? ' · ' + size(item.size) : '' }}</small>
+                <div class="actions">
+                  @if (pending.get(item.id); as status) {
+                    <small role="status">{{ status }}</small>
+                  } @else if (item.expires) {
+                    @if (mine) {
+                      <button (click)="mutate('restore', { id: item.id })" [disabled]="busy">Restore</button>
+                      <button class="danger" (click)="ask('Delete forever', item)" [disabled]="busy">Delete forever</button>
+                    }
+                  } @else {
+                    @if (item.kind === 'folder') {
+                      <button (click)="zip([item])" title="Download folder as ZIP" [attr.aria-label]="'Download ZIP ' + item.name"><i class="fas fa-file-zipper"></i></button>
+                    }
+                    @if (item.kind === 'file') {
+                      <button (click)="open(item)" [disabled]="busy" title="Preview" [attr.aria-label]="'Preview ' + item.name"><i class="fas fa-eye"></i></button>
+                      <button (click)="download(item)" title="Download" [attr.aria-label]="'Download ' + item.name"><i class="fas fa-download"></i></button>
+                    }
+                    @if (mine) {
+                      <button (click)="mutate('star', { id: item.id, starred: !item.starred })" [disabled]="busy" [title]="item.starred ? 'Unstar' : 'Star'"
+                        [attr.aria-label]="(item.starred ? 'Unstar ' : 'Star ') + item.name" [attr.aria-pressed]="!!item.starred"><i class="fa-star" [class.fas]="item.starred" [class.far]="!item.starred"></i></button>
+                      <button (click)="ask('Rename', item)" title="Rename" [attr.aria-label]="'Rename ' + item.name"><i class="fas fa-pen"></i></button>
+                      <button (click)="ask('Move', item)" title="Move" [attr.aria-label]="'Move ' + item.name"><i class="fas fa-folder-open"></i></button>
+                      <button (click)="ask('Move to bin', item)" title="Move to bin" [attr.aria-label]="'Move to bin ' + item.name"><i class="fas fa-trash-can"></i></button>
+                    }
+                  }
+                </div>
+              </article>
+            } @empty {
+              <div class="empty">
+                <i class="fas fa-folder-open"></i>
+                <h2>{{ search ? 'No matches' : panel === 'bin' ? 'Your recycle bin is empty' : 'No files here yet' }}</h2>
+                @if (editable && !search) { <p>Drop files here or use Upload files. Up to 5 GB per file.</p> }
+              </div>
+            }
+          </div>
+      }
       }
       @if (busy) { <div class="status" role="status">Working…</div> }
       @if (error && !action) { <div class="notice" role="alert">{{ error }}</div> }
@@ -224,17 +328,24 @@
     <div class="bar"><button (click)="close()">Close</button><button class="primary" [disabled]="busy" (click)="download(selected)">Download</button></div>
   } @else {
     <form (ngSubmit)="confirm()">
-      @switch (action) {
-        @case ('Revoke access') { <p>Revoke access for {{ revoke }}? Their files will be kept.</p> }
-        @case ('Delete forever') { <p>Permanently delete “{{ selected?.name }}”{{ selected?.kind === 'folder' ? ' and all files and folders inside it' : '' }}? This cannot be undone.</p> }
-        @case ('Move to bin') { <p>Move “{{ selected?.name }}”{{ selected?.kind === 'folder' ? ' and its contents' : '' }} to the recycle bin for 30 days?</p> }
-        @case ('Move') {
-          <select name="folder" aria-label="Destination" [(ngModel)]="value">
-            <option value="">My files</option>
-            @for (folder of destinations; track folder.id) { <option [value]="folder.id">{{ folder.name }}</option> }
-          </select>
+      @if (bulkItems.length) {
+        <p>{{ action }} · {{ bulkItems.length }} selected items including all folder contents.</p>
+        @if (action === 'Delete forever') { <p>This cannot be undone.</p> }
+        <div class="results">@for (entry of bulkItems; track entry.id) { <p>{{ entry.name }}</p> }</div>
+      }
+      @if (!bulkItems.length || action === 'Move') {
+        @switch (action) {
+          @case ('Revoke access') { <p>Revoke access for {{ revoke }}? Their files will be kept.</p> }
+          @case ('Delete forever') { <p>Permanently delete “{{ selected?.name }}”{{ selected?.kind === 'folder' ? ' and all files and folders inside it' : '' }}? This cannot be undone.</p> }
+          @case ('Move to bin') { <p>Move “{{ selected?.name }}”{{ selected?.kind === 'folder' ? ' and its contents' : '' }} to the recycle bin for 30 days?</p> }
+          @case ('Move') {
+            <select name="folder" aria-label="Destination" [(ngModel)]="value">
+              <option value="">My files</option>
+              @for (folder of destinations; track folder.id) { <option [value]="folder.id">{{ folder.name }}</option> }
+            </select>
+          }
+          @default { <input name="name" aria-label="Name" [(ngModel)]="value" maxlength="255" required> }
         }
-        @default { <input name="name" aria-label="Name" [(ngModel)]="value" maxlength="255" required> }
       }
       <div class="bar"><button type="button" (click)="close()">Cancel</button>
         <button class="primary" [class.destructive]="action === 'Delete forever'" [disabled]="busy || ((action === 'Rename' || action === 'New folder') && !value.trim())">{{ action === 'New folder' ? 'Create' : action }}</button>

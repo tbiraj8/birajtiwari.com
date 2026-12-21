@@ -20,6 +20,7 @@ export interface Listing {
   binBytes?: number;
   cleanupBytes?: number;
   cleanupItems?: number;
+  cleanupTotal?: number;
   more: boolean;
   revision: number;
 }
@@ -175,7 +176,9 @@ export class Drive {
       return this.call<T>(action, fields, attempt + 1);
     }
     if (!response.ok) throw new Error(result.error || 'Please sign in again or retry.');
-    if (result.url && new URL(result.url).origin !== this.bucket) throw new Error('Unexpected storage URL.');
+    for (const file of result.urls ?? (result.url ? [result] : [])) {
+      if (new URL(file.url).origin !== this.bucket) throw new Error('Unexpected storage URL.');
+    }
     return result;
   }
 

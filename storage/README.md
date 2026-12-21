@@ -26,13 +26,25 @@ session and tells other open tabs sharing that session to sign out.
   transfers are finalized, including any already being committed.
 - Retry unfinished resubmits failed or cancelled files while this tab still has
   them. In a new session, select the same folder or files in the same location.
-  An interrupted individual file starts again from the beginning.
-- Folder uploads reuse matching paths. If the name and size match an existing
-  file, the client compares a streaming checksum with the stored S3 ETag.
-  This comparison is for accidental duplicate detection only. It relies on
-  [single PUT uploads using SSE-S3](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Object.html).
-  Revisit the comparison before switching to multipart uploads or SSE-KMS.
-  Different contents get a numbered filename. A second download request for
+  Files above 16 MiB resume for 24 hours from initiation. The client checks
+  the file and each 16 MiB part, then requests links for missing parts.
+  Smaller files retry from the beginning. Daily cleanup aborts expired
+  transfers. An S3 rule also aborts incomplete multipart uploads after two days.
+- Folder uploads reuse matching paths. The duplicate finder compares sizes
+  and MD5 checksums across active files. Single PUTs use the SSE-S3 ETag.
+  Multipart uploads store a client-supplied whole-file digest and use signed
+  Content-MD5 headers on individual parts. These checks help identify accidental
+  duplicates. Review matches before deleting. Selecting extra copies preserves
+  the earliest modified item in each group. Savings exclude recoverable trash.
+- Select files or folders to move, trash, restore, delete forever or download
+  a ZIP. A selected folder covers all its children. Permanent deletion needs
+  confirmation in the recycle bin. Activity center tracks results and errors.
+  Keep the tab open through bulk requests and ZIP creation. Once the backend
+  accepts a permanent deletion it can finish independently.
+- ZIP creation streams into a local file where the browser supports a save
+  picker. The fallback builds a Blob for selections up to 500 MB. Files are
+  stored without recompression. Empty subfolders and colliding names are handled.
+  A second download request for
   the same item in the same tab prompts for confirmation. The browser does
   not tell the app whether an earlier download finished.
 - After processing a batch, the app saves file paths, statuses and details in
@@ -116,7 +128,7 @@ applying the storage template separately.
 - Sign in as the administrator, approve a second Gmail account under **Access**
   and check an unapproved account is rejected. Verify isolation, upload,
   preview, download, trash, restore and revocation with disposable sample files.
-- Uploads use one conditional S3 PUT with signed content length up to
+- Uploads use signed byte lengths with a maximum file size of
   5,000,000,000 bytes. Interrupted uploads need a retry. Use **Upload folder**
   for nested files. Empty directories need to be created manually.
 - Select a filename or the eye icon to preview. The browser uses signed S3
@@ -128,7 +140,7 @@ applying the storage template separately.
   [heic-to](https://github.com/hoppergee/heic-to). When upgrading the package,
   check its asset path in angular.json and refresh public/preview/heic-to.LICENSE.txt.
 - Signed downloads and previews are bearer links valid for five minutes.
-  Upload links last ten minutes. Revocation blocks new API requests, including
+  Single PUT links last ten minutes and multipart links last thirty minutes. Revocation blocks new API requests, including
   upload completion. [Existing signed links](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html)
   can still work until expiry. Long media playback may require reopening.
 - Trash expires after 30 days. Daily cleanup removes expired object versions

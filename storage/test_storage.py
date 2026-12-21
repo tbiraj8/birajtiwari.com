@@ -51,6 +51,41 @@ class StorageTests(unittest.TestCase):
             self.call(ALICE, "complete", id=result["id"])
         return result["id"]
 
+    def test_resume_multipart(self):
+        import hashlib
+        data = [b"x" * self.api.CHUNK, b"end"]
+        size = sum(map(len, data))
+        args = dict(name="movie", size=size, deduplicate=True,
+                    digest=hashlib.md5(b"".join(data)).hexdigest(),
+                    parts=[hashlib.md5(x).hexdigest() for x in data])
+        result = self.call(ALICE, "upload", **args)
+        item = result["id"]
+        self.assertEqual(result["done"], [])
+        self.call(ADMIN, "parts", 403, id=item, owner=ALICE, numbers=[1])
+        self.call(ALICE, "parts", 400, id=item, numbers=[3])
+        drive = self.api.Drive(ALICE)
+        kwargs = drive.multipart_args(drive.nodes[item])
+        for number, part in enumerate(data, 1):
+            urls = self.call(ALICE, "parts", id=item, numbers=[number])["urls"]
+            self.assertIn("content-md5", urls[0]["url"])
+            self.api.s3.upload_part(**kwargs, PartNumber=number, Body=part, ContentMD5=urls[0]["checksum"])
+            if number == 1:
+                self.call(ALICE, "complete", 409, id=item)
+                resumed = self.call(ALICE, "upload", **args)
+                self.assertEqual((resumed["id"], resumed["done"]), (item, [1]))
+        self.call(ALICE, "complete", id=item)
+        self.assertEqual(self.call(ALICE, "list")["bytes"], size)
+        self.assertTrue(self.call(ALICE, "upload", **args)["skipped"])
+        self.assertNotIn("uploadId", self.api.Drive(ALICE).nodes[item])
+
+    def test_duplicate_scope(self):
+        a = self.upload(name="one")
+        b = self.upload(name="two")
+        self.assertEqual(set(self.call(ALICE, "duplicates")["groups"][0]), {a,b})
+        self.call(ADMIN, "duplicates", 403, owner=ALICE)
+        self.call(ALICE, "trash", id=a)
+        self.assertEqual(self.call(ALICE, "duplicates")["groups"], [])
+
     def test_allowlist(self):
         self.call(BOB, "list", 403)
         self.call(ALICE, "list", 401, claims={"email_verified": "false"})

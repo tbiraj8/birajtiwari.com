@@ -1,4 +1,5 @@
 """Private drive HTTP API and scheduled recycle bin cleanup."""
+import base64
 import json
 import os
 import re
@@ -15,6 +16,7 @@ ADMIN = os.environ["ADMIN"].lower()
 BUCKET = os.environ["BUCKET"]
 TABLE = os.environ["TABLE"]
 DAY = 86400
+CHUNK = 16 * 1024 * 1024
 LIMIT = 5_000_000_000
 USERS = "users"
 table = boto3.resource("dynamodb").Table(TABLE)
@@ -188,6 +190,7 @@ class Drive:
                 if n is not root:
                     continue
             visible.append(n)
+        cleanup_total = sum(n.get("cleanupTotal", 0) for n in self.nodes.values() if n.get("purging"))
         visible.sort(key=lambda n: n["id"])
         offset = body.get("offset", 0)
         require(type(offset) is int and offset >= 0)
@@ -196,11 +199,11 @@ class Drive:
                           for n in visible[offset:offset+500]], "revision": self.rev,
                 "more": len(visible) > offset+500,
                 "bytes": used, "binBytes": bin_bytes,
-                "cleanupBytes": cleanup_bytes, "cleanupItems": cleanup_items}
+                "cleanupBytes": cleanup_bytes, "cleanupItems": cleanup_items,
+                "cleanupTotal": max(cleanup_items, cleanup_total)}
 
     def duplicate(self, parent, name, size, digest):
-        # The app only writes single-PUT SSE-S3 objects. Their ETags can identify
-        # accidental duplicates, including files uploaded before ETags were stored.
+        # Single PUTs use SSE-S3 ETags. Multipart records keep the whole-file MD5.
         for n in self.nodes.values():
             if (n["parent"] != parent or n["kind"] != "file" or n.get("expires")
                     or name not in (n["name"], n.get("sourceName")) or n["size"] != size):
@@ -228,7 +231,91 @@ class Drive:
             seq += 1
         return candidate
 
+    def multipart_args(self, node):
+        return dict(Bucket=BUCKET, Key=self.key(node), UploadId=node["uploadId"])
+
+    def parts(self, node):
+        try:
+            return s3.list_parts(**self.multipart_args(node)).get("Parts", [])
+        except ClientError as error:
+            if error.response["Error"]["Code"] != "NoSuchUpload":
+                raise
+            # Completion may have succeeded before the catalog commit.
+            return None
+
+    def begin(self, node, body, parent):
+        digest, hashes = body.get("digest"), body["parts"]
+        require(node["size"] > CHUNK and isinstance(hashes, list)
+                and len(hashes) == (node["size"] + CHUNK - 1) // CHUNK
+                and all(isinstance(h, str) and re.fullmatch("[a-f0-9]{32}", h)
+                        for h in [digest, *hashes]))
+        for old in self.nodes.values():
+            if (old.get("uploadId") and old.get("original") == parent
+                    and not old.get("purging") and old["expires"] > self.now
+                    and old["size"] == node["size"] and old["name"] == node["name"]
+                    and old["digest"] == digest and old["hashes"] == hashes):
+                parts = self.parts(old)
+                done = (list(range(1, len(hashes)+1)) if parts is None else
+                        [p["PartNumber"] for p in parts
+                         if p["ETag"].strip('"') == hashes[p["PartNumber"]-1]])
+                return dict(id=old["id"], done=done)
+        upload = s3.create_multipart_upload(Bucket=BUCKET, Key=self.key(node),
+                                            ContentType="application/octet-stream")
+        node.update(uploadId=upload["UploadId"], digest=digest, hashes=hashes)
+        try:
+            self.save(node)
+        except Exception:
+            s3.abort_multipart_upload(**self.multipart_args(node))
+            raise
+        return dict(id=node["id"], done=[])
+
+    def sign_parts(self, node, numbers):
+        require(node.get("uploadId") and not node.get("purging") and node["expires"] > self.now,
+                "Upload expired. Select the file again.", 409)
+        self.destination(node["original"])
+        require(isinstance(numbers, list) and 0 < len(numbers) <= 16)
+        urls = []
+        for n in numbers:
+            require(type(n) is int and 1 <= n <= len(node["hashes"]))
+            length = min(CHUNK, int(node["size"]) - (n-1)*CHUNK)
+            checksum = base64.b64encode(bytes.fromhex(node["hashes"][n-1])).decode()
+            params = dict(self.multipart_args(node), PartNumber=n, ContentLength=length,
+                          ContentMD5=checksum)
+            urls.append(dict(url=s3.generate_presigned_url("upload_part", Params=params,
+                                                           ExpiresIn=1800), checksum=checksum))
+        return {"urls": urls}
+
+    def finish_parts(self, node):
+        parts = self.parts(node)
+        if parts is not None:
+            require([p["ETag"].strip('"') for p in parts] == node["hashes"]
+                    and sum(p["Size"] for p in parts) == node["size"],
+                    "Upload incomplete. Retry unfinished files.", 409)
+            manifest = [dict(PartNumber=p["PartNumber"], ETag=p["ETag"]) for p in parts]
+            s3.complete_multipart_upload(**self.multipart_args(node),
+                                         MultipartUpload={"Parts": manifest}, IfNoneMatch="*")
+        del node["uploadId"], node["hashes"]
+
+    def duplicates(self):
+        sizes = {}
+        for n in self.nodes.values():
+            if n["kind"] == "file" and self.visible(n["id"]):
+                sizes.setdefault(n["size"], []).append(n)
+        groups = {}
+        for size, files in sizes.items():
+            if len(files) < 2:
+                continue
+            for n in files:
+                digest = n.get("etag")
+                if not digest:
+                    digest = s3.head_object(Bucket=BUCKET, Key=self.key(n),
+                                            VersionId=n["version"])["ETag"].strip('"')
+                groups.setdefault((size, digest), []).append(n["id"])
+        return {"groups": [ids for ids in groups.values() if len(ids) > 1], "revision": self.rev}
+
     def apply(self, action, body):
+        if action == "duplicates":
+            return self.duplicates()
         if action == "list":
             return self.listing(body)
         parent = body.get("parent", "")
@@ -258,6 +345,8 @@ class Drive:
                         return match
                     node["deduplicate"] = True
                 node.update(kind="pending", size=size, expires=self.now + DAY, original=parent, parent="")
+                if "parts" in body:
+                    return self.begin(node, body, parent)
                 # The browser supplies Content-Length. Signing it prevents larger uploads.
                 url = s3.generate_presigned_url("put_object", Params={
                     "Bucket": BUCKET, "Key": self.key(node), "ContentLength": size,
@@ -271,6 +360,8 @@ class Drive:
         item = body.get("id")
         require(isinstance(item, str) and item in self.nodes, "Item unavailable.", 404)
         node = self.nodes[item]
+        if action == "parts":
+            return self.sign_parts(node, body.get("numbers"))
         if action == "delete":
             require(node["kind"] != "pending" and node.get("expires") and not node.get("purging"),
                     "Only items in the recycle bin can be permanently deleted.", 409)
@@ -278,7 +369,8 @@ class Drive:
                     "Refresh the recycle bin and confirm the deletion again.", 409)
             # Persist the irreversible decision before removing any S3 versions.
             # Scheduled cleanup resumes if the request is interrupted.
-            node.update(expires=self.now, purging=True)
+            node.update(expires=self.now, purging=True,
+                        cleanupTotal=sum(self.ancestors(i)[-1] == item for i in self.nodes))
             self.save(node)
             queue_delete(self.owner, item)
             return {"deleting": True}
@@ -295,9 +387,11 @@ class Drive:
             node["parent"] = original if original in self.nodes and self.visible(original) else ""
             del node["expires"]
             if pending:
+                if node.get("uploadId"):
+                    self.finish_parts(node)
                 obj = s3.head_object(Bucket=BUCKET, Key=self.key(node))
                 require(obj["ContentLength"] == node["size"], "Upload incomplete.", 409)
-                etag = obj["ETag"].strip('"')
+                etag = node.pop("digest", None) or obj["ETag"].strip('"')
                 if node.pop("deduplicate", False):
                     # Another tab may have finished a matching upload during the PUT.
                     match = self.duplicate(node["parent"], node["name"], node["size"], etag)
@@ -369,6 +463,12 @@ class Drive:
                 node = self.nodes[item]
                 key = self.key(node)
                 if node["kind"] == "pending":
+                    if node.get("uploadId"):
+                        try:
+                            s3.abort_multipart_upload(**self.multipart_args(node))
+                        except ClientError as error:
+                            if error.response["Error"]["Code"] != "NoSuchUpload":
+                                raise
                     for v in s3.list_object_versions(Bucket=BUCKET, Prefix=key).get("Versions", []):
                         if v["Key"] == key:
                             versions.append(dict(Key=key, VersionId=v["VersionId"]))
@@ -433,7 +533,8 @@ def handler(event, context):
         require(len(raw) < 65536 and not event.get("isBase64Encoded"))
         body = json.loads(raw)
         require(isinstance(body, dict))
-        require(len(raw) < 8192 or body.get("action") == "report")
+        require(len(raw) < 8192 or body.get("action") == "report"
+                or (body.get("action") == "upload" and len(raw) < 16384))
         status, result = 200, dispatch(email, body)
     except Problem as error:
         status, result = error.status, {"error": error.message}

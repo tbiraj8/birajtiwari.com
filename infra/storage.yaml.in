@@ -36,11 +36,18 @@ Resources:
         BlockPublicPolicy: true
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireAbandonedParts
+            Prefix: files/
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 2
       CorsConfiguration:
         CorsRules:
           - AllowedOrigins: [!Sub 'https://www.${DomainName}']
             AllowedMethods: [GET, HEAD, PUT]
-            AllowedHeaders: [Content-Type, If-None-Match, Range]
+            AllowedHeaders: [Content-Type, Content-MD5, If-None-Match, Range]
             MaxAge: 300
   TransportPolicy:
     Type: AWS::S3::BucketPolicy
@@ -113,7 +120,7 @@ Resources:
                 Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:UpdateItem, dynamodb:PutItem, dynamodb:DeleteItem]
                 Resource: !GetAtt Catalog.Arn
               - Effect: Allow
-                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:DeleteObjectVersion]
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:DeleteObjectVersion, s3:AbortMultipartUpload, s3:ListMultipartUploadParts]
                 Resource: !Sub '${Files.Arn}/files/*'
               - Effect: Allow
                 Action: s3:ListBucketVersions

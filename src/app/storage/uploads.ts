@@ -16,7 +16,10 @@ export interface ReportPage {
   cursor?: string;
 }
 
+const chunkSize = 16 * 1024 * 1024;
+
 interface Receipt {
+  done?: number[];
   id: string;
   url: string;
   name?: string;
@@ -37,34 +40,37 @@ export function summary(rows: UploadResult[]) {
 }
 
 async function checksum(file: File, signal: AbortSignal) {
-  // Match the ETag of an existing single-PUT object, only on name and size conflicts.
+  // S3 checks each chunk. Keep the whole-file digest for matching older uploads.
   const { md5 } = await import('@noble/hashes/legacy');
   const { bytesToHex } = await import('@noble/hashes/utils');
   const hash = md5.create();
-  const chunk = 2 * 1024 * 1024;
-  for (let offset = 0; offset < file.size; offset += chunk) {
+  const parts: string[] = [];
+  for (let offset = 0; offset < file.size; offset += chunkSize) {
     signal.throwIfAborted();
-    hash.update(new Uint8Array(await file.slice(offset, offset + chunk).arrayBuffer()));
+    const bytes = new Uint8Array(await file.slice(offset, offset + chunkSize).arrayBuffer());
+    hash.update(bytes);
+    if (file.size > chunkSize) parts.push(bytesToHex(md5(bytes)));
   }
-  return bytesToHex(hash.digest());
+  return { digest: bytesToHex(hash.digest()), parts: parts.length ? parts : undefined };
 }
 
-function put(url: string, row: Transfer, signal: AbortSignal) {
+function put(url: string, row: Transfer, signal: AbortSignal, blob: Blob = row.file, completed = 0, checksum?: string) {
   return new Promise<void>((resolve, reject) => {
     signal.throwIfAborted();
     const request = new XMLHttpRequest();
     const cancel = () => request.abort();
     request.open('PUT', url);
     request.setRequestHeader('Content-Type', 'application/octet-stream');
-    request.setRequestHeader('If-None-Match', '*');
-    request.upload.onprogress = e => row.percent = Math.round(e.loaded / Math.max(row.file.size, 1) * 100);
+    if (checksum) request.setRequestHeader('Content-MD5', checksum);
+    else request.setRequestHeader('If-None-Match', '*');
+    request.upload.onprogress = e => row.percent = Math.floor((completed + e.loaded) / Math.max(row.file.size, 1) * 100);
     request.onloadend = () => {
       signal.removeEventListener('abort', cancel);
       if (request.status === 200) resolve();
       else reject(signal.aborted ? signal.reason : new Error('Transfer interrupted. Retry this file.'));
     };
     signal.addEventListener('abort', cancel);
-    request.send(row.file);
+    request.send(blob);
   });
 }
 
@@ -109,20 +115,43 @@ export class UploadBatch {
     return pending;
   }
 
+  private async multipart(row: Transfer, id: string, done: number[]) {
+    const total = Math.ceil(row.file.size / chunkSize);
+    const remaining = Array.from({ length: total }, (_, i) => i + 1).filter(n => !done.includes(n));
+    let completed = row.file.size - remaining.reduce((sum, n) =>
+      sum + Math.min(chunkSize, row.file.size - (n - 1) * chunkSize), 0);
+    row.percent = Math.floor(100 * completed / row.file.size);
+    if (done.length) row.detail = 'Resuming · ' + done.length + ' of ' + total + ' chunks saved';
+    while (remaining.length) {
+      this.signal.throwIfAborted();
+      const numbers = remaining.splice(0, 16);
+      const { urls } = await this.drive.call<{ urls: { url: string; checksum: string }[] }>('parts', { id, numbers });
+      for (const [i, n] of numbers.entries()) {
+        const blob = row.file.slice((n - 1) * chunkSize, n * chunkSize);
+        row.detail = 'Chunk ' + n + ' of ' + total;
+        await put(urls[i].url, row, this.signal, blob, completed, urls[i].checksum);
+        completed += blob.size;
+      }
+    }
+    row.detail = '';
+  }
+
   private async transfer(row: Transfer) {
     row.status = 'checking';
     if (row.file.size > 5_000_000_000) throw new Error('File exceeds 5 GB.');
     let parent = this.root;
     for (const name of row.path.split('/').slice(0, -1)) parent = await this.folder(parent, name);
     const request = { parent, name: row.file.name, size: row.file.size, deduplicate: true };
-    let receipt = await this.write<Receipt>('upload', request);
+    const hashes = row.file.size > chunkSize ? await checksum(row.file, this.signal) : {};
+    let receipt = await this.write<Receipt>('upload', { ...request, ...hashes });
     if (receipt.compare) {
-      const digest = await checksum(row.file, this.signal);
+      const { digest } = await checksum(row.file, this.signal);
       receipt = await this.write<Receipt>('upload', { ...request, digest });
     }
     if (!receipt.skipped) {
       row.status = 'uploading';
-      await put(receipt.url, row, this.signal);
+      if (receipt.done) await this.multipart(row, receipt.id, receipt.done);
+      else await put(receipt.url, row, this.signal);
       // A successful PUT still needs to be committed, even if the user just cancelled.
       row.status = 'finishing';
       receipt = await this.write<Receipt>('complete', { id: receipt.id });
@@ -133,6 +162,17 @@ export class UploadBatch {
     else if (receipt.name && receipt.name !== row.file.name) row.detail = 'Saved as ' + receipt.name;
   }
 
+  get progress() {
+    let total = 0;
+    let finished = 0;
+    for (const row of this.rows) {
+      const weight = Math.max(row.file.size, 1);
+      total += weight;
+      finished += weight * row.percent;
+    }
+    return total ? Math.floor(finished / total) : 0;
+  }
+
   async start() {
     let next = 0;
     const worker = async () => {
@@ -141,7 +181,10 @@ export class UploadBatch {
         try {
           await this.transfer(row);
         } catch (error) {
-          if (this.signal.aborted && row.status !== 'finishing') row.status = 'cancelled';
+          if (this.signal.aborted && row.status !== 'finishing') {
+            row.status = 'cancelled';
+            if (row.file.size > chunkSize) row.detail = 'Retry within 24 hours to reuse saved chunks.';
+          }
           else {
             row.status = 'failed';
             row.detail = error instanceof Error ? error.message : 'Upload failed.';
