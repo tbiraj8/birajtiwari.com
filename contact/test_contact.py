@@ -11,11 +11,16 @@ class ContactTests(unittest.TestCase):
     def setUp(self):
         api.attempts.clear()
         self.table = Mock()
-        for name, value in (("table", self.table), ("SECRET", "")):
+        for name, value in (("table", self.table), ("SECRET", "mock")):
             change = patch.object(api, name, value)
             change.start()
             self.addCleanup(change.stop)
-        self.fields = dict(name="Jane", email="jane@example.com", message="Could we talk?")
+        self.fields = dict(name="Jane", email="jane@example.com", message="Could we talk?", turnstile="private-token")
+        mock_http = patch.object(api, "urlopen")
+        self.http = mock_http.start()
+        self.addCleanup(mock_http.stop)
+        self.http.return_value.__enter__.return_value.read.return_value = json.dumps(
+            dict(success=True, hostname=api.HOST, action="contact"))
         self.event = dict(httpMethod="POST", requestContext=dict(extendedRequestId="extended",
                           identity=dict(sourceIp="192.0.2.1", userAgent="browser")),
                           headers={"Origin": api.ORIGIN, "Content-Type": "application/json",
@@ -25,15 +30,24 @@ class ContactTests(unittest.TestCase):
         body = json.dumps({**self.fields, **fields})
         with self.assertLogs(level="INFO") as logs:
             result = api.handler(dict(self.event, body=body), Mock(aws_request_id="reference"))
-        audit = logs.records[-1].contact
+        self.audit = audit = logs.records[-1].contact
         self.assertEqual(audit["sourceIp"], "192.0.2.1")
         self.assertEqual(audit["trace"], json.loads(result["body"])["reference"])
         for value in ["jane@example.com", "Could we talk?", "private-token"]:
             self.assertNotIn(value, str(audit) + result["body"])
         return result["statusCode"]
 
+    def test_secret_required(self):
+        with patch.object(api, "SECRET", ""):
+            self.assertEqual(self.submit(), 503)
+        self.table.put_item.assert_not_called()
+
     def test_accept(self):
         self.assertEqual(self.submit(), 200)
+        self.assertEqual(self.audit["siteverify"], "validated")
+        req = self.http.call_args.args[0]
+        self.assertEqual(req.full_url, "https://challenges.cloudflare.com/turnstile/v0/siteverify")
+        self.assertEqual(json.loads(req.data)["response"], "private-token")
         self.assertEqual(self.table.put_item.call_args.kwargs["Item"]["reference"], "reference")
 
     def test_invalid(self):
@@ -58,7 +72,7 @@ class ContactTests(unittest.TestCase):
     @patch.object(api, "urlopen")
     def test_challenge(self, request):
         with patch.object(api, "SECRET", "mock"):
-            self.assertEqual(self.submit(), 403)
+            self.assertEqual(self.submit(turnstile=""), 403)
             for host, action, success, status in [(api.HOST, "contact", False, 403),
                                                 ("other", "contact", True, 403),
                                                 (api.HOST, "other", True, 403),

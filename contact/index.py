@@ -33,14 +33,23 @@ def limited(ip):
     return blocked
 
 
-def verify(token, ip):
+def verify(token, ip, audit):
     request = Request("https://challenges.cloudflare.com/turnstile/v0/siteverify",
                       data=json.dumps(dict(secret=SECRET, response=token, remoteip=ip)).encode(),
                       headers={"Content-Type": "application/json"})
+    audit["siteverify"] = "requested"
     with urlopen(request, timeout=4) as response:
         result = json.load(response)
-    return (result.get("success") is True and result.get("hostname") == HOST
-            and result.get("action") == "contact")
+    if result.get("success") is not True:
+        audit["siteverify"] = "rejected"
+        audit["codes"] = [code for code in result.get("error-codes", [])
+                          if isinstance(code, str) and re.fullmatch("[a-z-]{1,48}", code)][:4]
+        return False
+    if result.get("hostname") != HOST or result.get("action") != "contact":
+        audit["siteverify"] = "context_mismatch"
+        return False
+    audit["siteverify"] = "validated"
+    return True
 
 
 def handler(event, context):
@@ -53,7 +62,7 @@ def handler(event, context):
     audit = dict(trace=trace, gateway=gateway.get("extendedRequestId"), sourceIp=ip,
                  userAgent=(source.get("userAgent") or "")[:160],
                  originMatches=headers.get("origin") == ORIGIN,
-                 turnstile="pending" if SECRET else "unconfigured")
+                 siteverify="not_called", turnstile="pending" if SECRET else "unconfigured")
 
     def respond(status, outcome, message):
         logger.info("contact", extra={"contact": dict(audit, status=status, outcome=outcome,
@@ -96,17 +105,18 @@ def handler(event, context):
     audit["messageLength"] = len(fields["message"])
     if not any(c.isalpha() for c in fields["message"]):
         return respond(400, "no_text", "Please include a few words about your inquiry.")
-    if SECRET:
-        token = body.get("turnstile")
-        if not isinstance(token, str) or not 0 < len(token) <= 2048:
-            return respond(403, "challenge_missing", "Refresh the page and complete verification.")
-        try:
-            valid = verify(token, ip)
-        except Exception:
-            return respond(503, "verification_unavailable", "Verification unavailable. Please retry.")
-        audit["turnstile"] = "passed" if valid else "failed"
-        if not valid:
-            return respond(403, "challenge_failed", "Please repeat verification.")
+    if not SECRET:
+        return respond(503, "configuration_error", "Verification unavailable. Please use the email link.")
+    token = body.get("turnstile")
+    if not isinstance(token, str) or not 0 < len(token) <= 2048:
+        return respond(403, "challenge_missing", "Refresh the page and complete verification.")
+    try:
+        valid = verify(token, ip, audit)
+    except Exception:
+        return respond(503, "verification_unavailable", "Verification unavailable. Please retry.")
+    audit["turnstile"] = "passed" if valid else "failed"
+    if not valid:
+        return respond(403, "challenge_failed", "Please repeat verification.")
     try:
         table.put_item(Item=dict(fields, id=str(uuid.uuid4()), reference=trace,
                                  timestamp=datetime.now(timezone.utc).isoformat()))

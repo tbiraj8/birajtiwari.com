@@ -9,7 +9,7 @@ Parameters:
   TurnstileSecret:
     Type: String
     NoEcho: true
-    Default: ''
+    MinLength: 1
 
 Resources:
   ContactTable:
