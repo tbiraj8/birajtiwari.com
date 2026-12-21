@@ -17,7 +17,7 @@
     <div class="intro">
       <h1 id="hero-title">Biraj Tiwari</h1>
       <p>Cloud Engineer at Vanguard</p>
-      <p class="focus">AI infrastructure and distributed systems</p>
+      <p class="focus">Backend systems and AI platforms</p>
       <div class="actions">
         <a class="button primary" href="#experience">Explore my work <span aria-hidden="true">↓</span></a>
         <a class="button secondary" href="/Biraj-Tiwari-Resume.pdf" target="_blank" rel="noopener noreferrer">Résumé
@@ -36,17 +36,41 @@
   <section id="experience" class="wrap block">
     <p class="kicker">Experience</p>
     <h2>Systems I’ve built.</h2>
+    <ul class="impact" aria-label="Selected engineering results">
+      <li><strong>10M+</strong>trades processed daily at Vanguard</li>
+      <li><strong>50%</strong>lower infrastructure costs for trade processing</li>
+      <li><strong>40%</strong>reduction in page load time at Caterpillar</li>
+    </ul>
     <details name="work" open>
-      <summary><small>May 2026 – Present</small><span><strong>Vanguard Group</strong>Cloud Engineer · AI Platform</span><b aria-hidden="true"></b></summary>
-      <div class="role"><p>I led the expansion of Vanguard’s enterprise LLM gateway into Europe and Asia. I designed private network routes for model requests and built a command-line tool that teams use to evaluate agents locally and in GitHub Actions.</p><div class="tags"><span>Route 53</span><span>AWS IAM</span><span>Agent evaluation</span></div></div>
+      <summary><small>May 2026 – Present<span>Malvern, PA</span></small><span><strong>Vanguard Group</strong>Cloud Engineer · AI Platform</span><b aria-hidden="true"></b></summary>
+      <div class="role">
+        <h3>Testing AI agents before release</h3>
+        <p>Engineers used to queue a pipeline request to evaluate a change. I built and released <code>vgbench</code>, a command-line tool that lets them simulate tasks, score an agent’s responses and generate a report on their own machine or in continuous integration.</p>
+        <p>I automated nightly and on-demand runs in GitHub Actions. The reports flag regressions so teams can see which tasks got worse before they ship a change.</p>
+        <h3>Expanding the LLM gateway into Europe and Asia</h3>
+        <p>I led the rollout of Vanguard’s enterprise LLM gateway in both regions. I used AWS Application Load Balancers and Route 53 to distribute requests, kept prompts on private network paths and limited access with AWS IAM.</p>
+        <div class="tags"><span>Agent evaluation</span><span>Okta SSO</span><span>GitHub Actions OIDC</span><span>Route 53</span></div>
+      </div>
     </details>
     <details name="work">
-      <summary><small>Jan 2023 – May 2026</small><span><strong>Vanguard Group</strong>Software Engineer · Trade Processing</span><b aria-hidden="true"></b></summary>
-      <div class="role"><p>I designed an event-driven system that automated trade validation and routing, cutting manual intervention by 70%. I also built deployment workflows for more than 120 repositories, helping teams move from monthly to weekly releases.</p><div class="tags"><span>AWS</span><span>CloudFormation</span><span>GitHub Actions</span></div></div>
+      <summary><small>Jan 2023 – May 2026<span>Malvern, PA</span></small><span><strong>Vanguard Group</strong>Software Engineer · Trade Processing</span><b aria-hidden="true"></b></summary>
+      <div class="role">
+        <h3>Processing more than $10 billion in daily notional value</h3>
+        <p>I designed an event-driven platform that validates trades, applies business rules, adds the data each trade needs and routes it onward. Automating those steps cut manual intervention by 70%.</p>
+        <p>I split a legacy monolith into cloud services, halving infrastructure costs and adding failover across regions. Distributed tracing in Honeycomb and Splunk helped engineers follow a trade across services when something went wrong.</p>
+        <h3>Moving from monthly to weekly releases</h3>
+        <p>I built reusable GitHub Actions workflows and CloudFormation templates that automated testing and deployment across more than 120 repositories.</p>
+        <div class="tags"><span>Microservices</span><span>CloudFormation</span><span>Honeycomb</span><span>Splunk</span></div>
+      </div>
     </details>
     <details name="work">
-      <summary><small>Jun 2021 – Jan 2023</small><span><strong>Caterpillar Inc.</strong>Software Engineer</span><b aria-hidden="true"></b></summary>
-      <div class="role"><p>I built fleet service and field management APIs for Caterpillar’s Battery as a Service platform. Reusable Angular components and faster REST APIs cut page load times by 40%.</p><div class="tags"><span>Angular</span><span>REST APIs</span><span>Microservices</span></div></div>
+      <summary><small>Jun 2021 – Jan 2023<span>Irving, TX</span></small><span><strong>Caterpillar Inc.</strong>Software Engineer</span><b aria-hidden="true"></b></summary>
+      <div class="role">
+        <h3>Building software for battery fleets</h3>
+        <p>I developed the Fleet Service and Field Management microservices for Caterpillar’s Battery as a Service platform, supporting 99.9% uptime.</p>
+        <p>On a platform handling more than a million transactions a day, I built reusable Angular components and optimized the REST APIs behind them. Together, those changes cut page load times by 40%.</p>
+        <div class="tags"><span>Angular</span><span>REST APIs</span><span>Microservices</span></div>
+      </div>
     </details>
   </section>
 
@@ -73,18 +97,48 @@
     <div>
       <p class="kicker">About me</p>
       <h2>From trades to AI.</h2>
-      <p>At Vanguard, I helped build a platform that processes more than 10 million trades a day. Now I help engineers test how well AI agents handle real tasks before they release a change.</p>
-      <p>I’m pursuing a master’s in computer science at Georgia Tech, with a focus on AI, distributed systems and machine learning. I earned my bachelor’s in computer science at the University of New Mexico.</p>
+      <p>I’m a software engineer working on backend systems and AI platforms. At Caterpillar, I built both the services that managed battery fleets and the screens people used to work with them.</p>
+      <p>At Vanguard, I used to follow a trade across services to find out where it stalled. Today I help engineers answer a different question. After a change to an AI agent, which tasks does it handle better, and where did it get worse?</p>
+      <p>That question connects my work to my graduate studies at Georgia Tech, where I focus on AI, distributed systems and machine learning.</p>
       <a class="more" href="https://www.linkedin.com/in/tbiraj/">More on LinkedIn ↗</a>
     </div>
   </section>
 
+  <section id="education" class="wrap tools">
+    <h2>Education.</h2>
+    <article class="degree">
+      <small>Expected Dec 2028</small>
+      <div><h3>Georgia Institute of Technology</h3>
+        <p>Master of Science in Computer Science</p>
+        <span>Focus on AI, distributed systems and machine learning</span>
+      </div>
+    </article>
+    <article class="degree">
+      <small>May 2021</small>
+      <div><h3>University of New Mexico</h3>
+        <p>Bachelor of Science in Computer Science</p>
+        <span>Minors in Mathematics and Statistics</span>
+      </div>
+    </article>
+  </section>
+
   <section id="toolkit" class="wrap tools">
     <h2>My toolkit.</h2>
-    <details><summary><strong>AI infrastructure</strong><b aria-hidden="true"></b></summary><div class="tags"><span>Amazon Bedrock</span><span>LiteLLM</span><span>Regional LLM gateways</span><span>Agent evaluation in CI</span></div></details>
-    <details><summary><strong>Languages</strong><b aria-hidden="true"></b></summary><div class="tags"><span>Python &amp; Go</span><span>Java</span><span>TypeScript &amp; JavaScript</span><span>SQL &amp; Bash</span></div></details>
-    <details><summary><strong>Cloud &amp; reliability</strong><b aria-hidden="true"></b></summary><div class="tags"><span>AWS, Azure &amp; Docker</span><span>GitHub Actions &amp; OIDC</span><span>CloudFormation</span><span>OpenTelemetry &amp; Honeycomb</span></div></details>
-    <details><summary><strong>Frameworks</strong><b aria-hidden="true"></b></summary><div class="tags"><span>Spring Boot</span><span>Angular</span><span>NumPy &amp; Pandas</span><span>Matplotlib</span></div></details>
+    <details><summary><strong>AI platforms</strong><b aria-hidden="true"></b></summary>
+      <div class="tags"><span>Amazon Bedrock</span><span>LiteLLM</span><span>Regional LLM gateways</span><span>Agent evaluation</span></div>
+    </details>
+    <details><summary><strong>Languages</strong><b aria-hidden="true"></b></summary>
+      <div class="tags"><span>Python</span><span>Go</span><span>Java</span><span>TypeScript</span><span>JavaScript</span><span>SQL</span><span>Bash</span></div>
+    </details>
+    <details><summary><strong>Backend &amp; cloud</strong><b aria-hidden="true"></b></summary>
+      <div class="tags"><span>AWS Lambda</span><span>ECS</span><span>Step Functions</span><span>DynamoDB</span><span>Aurora PostgreSQL</span><span>Amazon Aurora Global Database</span><span>SQS</span><span>EventBridge</span><span>IAM</span><span>VPC</span><span>Docker</span><span>Azure</span><span>Spring Boot</span></div>
+    </details>
+    <details><summary><strong>Delivery &amp; reliability</strong><b aria-hidden="true"></b></summary>
+      <div class="tags"><span>GitHub Actions</span><span>CloudFormation</span><span>OIDC</span><span>OpenTelemetry</span><span>Honeycomb</span><span>Splunk</span></div>
+    </details>
+    <details><summary><strong>Frontend &amp; data analysis</strong><b aria-hidden="true"></b></summary>
+      <div class="tags"><span>Angular</span><span>NumPy</span><span>Pandas</span><span>Matplotlib</span></div>
+    </details>
   </section>
   <section id="contact">
     <div class="wrap split block">

@@ -1,19 +1,23 @@
 # Biraj Tiwari
 
-> Biraj Tiwari is a cloud engineer at Vanguard working on AI infrastructure, regional LLM gateways, and automated evaluation of AI agents.
+> Biraj Tiwari is a software engineer specializing in backend systems and AI platforms. He works as a Cloud Engineer on Vanguard’s AI Platform team in Malvern, Pennsylvania.
 
-This is Biraj Tiwari’s personal engineering portfolio. For current roles and dates, use the portfolio and résumé. The private drive is a sign-in area. Its public engineering case study is available separately.
+## Experience
 
-## Engineering
+- [Vanguard Group, AI Platform](https://www.birajtiwari.com/#experience) — Cloud Engineer, May 2026 to present. Biraj built and released vgbench, a command-line tool for simulating, scoring and reporting on AI agent performance locally and in GitHub Actions. He automated nightly and on-demand regression checks and led the expansion of Vanguard’s enterprise LLM gateway into Europe and Asia.
+- [Vanguard Group, Trade Processing](https://www.birajtiwari.com/#experience) — Software Engineer, January 2023 to May 2026. Biraj designed an event-driven platform processing over 10 million trades daily with more than $10 billion in daily notional value. Automation reduced manual intervention by 70%. A migration to microservices cut infrastructure costs by 50%. Reusable deployment workflows across more than 120 repositories helped teams move from monthly to weekly releases.
+- [Caterpillar Inc.](https://www.birajtiwari.com/#experience) — Software Engineer, June 2021 to January 2023, Irving, Texas. Biraj developed fleet and field management services supporting 99.9% uptime. His Angular and REST API improvements cut page load times by 40% on a platform handling over a million transactions daily.
 
-- [Portfolio](https://www.birajtiwari.com/): Professional background, tools, projects, and contact options.
-- [Engineering experience](https://www.birajtiwari.com/#experience): AI platform engineering and trade processing at Vanguard, plus earlier software engineering work at Caterpillar.
-- [Resumable uploads on AWS](https://www.birajtiwari.com/projects/storage): A personal project built with Angular, API Gateway, Lambda, S3, and DynamoDB. The interactive example shows how a client resumes a file upload after a dropped connection.
-- [Résumé (PDF)](https://www.birajtiwari.com/Biraj-Tiwari-Resume.pdf): Career history and technical skills.
+## Projects and skills
+
+- [Resumable uploads on AWS](https://www.birajtiwari.com/projects/storage) — A personal project built with Angular, API Gateway, Lambda, Amazon S3 and DynamoDB. The public simulation shows how a client resumes an interrupted upload. The drive itself requires sign-in.
+- [Technical skills](https://www.birajtiwari.com/#toolkit) — Python, Go, Java, TypeScript, JavaScript, SQL, Bash, AWS, Azure, Docker, Spring Boot, Amazon Bedrock, LiteLLM, GitHub Actions, CloudFormation, OIDC, OpenTelemetry, Honeycomb and Splunk.
 
 ## Education and profiles
 
-- [About Biraj](https://www.birajtiwari.com/#about): Graduate studies in computer science at Georgia Tech and undergraduate computer science degree from the University of New Mexico.
-- [GitHub](https://github.com/tbiraj8): Public repositories.
-- [LinkedIn](https://www.linkedin.com/in/tbiraj/): Professional profile.
-- [Contact](https://www.birajtiwari.com/#contact): Project and professional inquiries.
+- [Education](https://www.birajtiwari.com/#education) — M.S. in Computer Science at Georgia Institute of Technology, expected December 2028, focusing on AI, distributed systems and machine learning. B.S. in Computer Science from the University of New Mexico, May 2021, with minors in Mathematics and Statistics.
+- [About Biraj](https://www.birajtiwari.com/#about) — His path from battery fleet software to trade processing and AI infrastructure.
+- [Résumé (PDF)](https://www.birajtiwari.com/Biraj-Tiwari-Resume.pdf) — Career history and technical skills.
+- [GitHub](https://github.com/tbiraj8) — Public repositories.
+- [LinkedIn](https://www.linkedin.com/in/tbiraj/) — Professional profile.
+- [Contact](https://www.birajtiwari.com/#contact) — Project and professional inquiries.
