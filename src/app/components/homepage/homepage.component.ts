@@ -1,3 +1,5 @@
+import { GithubComponent } from '../github.component';
+import { AskComponent } from '../../ask/ask.component';
 import { horizon } from './horizon';
 import { FormsModule, NgForm } from '@angular/forms';
 import { Component, ElementRef, NgZone, OnDestroy, AfterViewInit, ViewChild } from '@angular/core';
@@ -24,7 +26,7 @@ declare global {
 @Component({
   selector: 'app-homepage',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, AskComponent, GithubComponent],
   templateUrl: './homepage.component.html',
   styleUrls: ['../public-nav.scss', './homepage.component.scss', './story.scss', '../folder.scss']
 })

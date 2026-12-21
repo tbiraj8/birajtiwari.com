@@ -103,6 +103,31 @@ describe('File Storage', () => {
     expect(c.checked.size).toBe(0);
   });
 
+  it('limits traffic to enabled admins and clears it on logout', async () => {
+    const {c,fixture,run} = await sample();
+    const days = Array.from({length:14}, (_,i) => ({
+      date:'2026-12-' + String(i+1).padStart(2,'0'), requests:i ? 2 : null, downloaded:0
+    }));
+    const calls = spyOn(Drive.prototype,'call').and.resolveTo({days});
+    for (const flags of [{analytics:true,admin:false},{analytics:false,admin:true}]) {
+      c.data = {...c.data!, ...flags};
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).not.toContain('Website traffic');
+      c.show('analytics');
+      await run.calls.mostRecent().returnValue;
+      expect(calls).not.toHaveBeenCalled();
+    }
+    c.data = {...c.data!,analytics:true,admin:true};
+    c.show('analytics');
+    await run.calls.mostRecent().returnValue;
+    fixture.detectChanges();
+    expect(calls).toHaveBeenCalledWith('analytics');
+    expect(fixture.nativeElement.textContent).toContain('14 requests');
+    expect(fixture.nativeElement.textContent).toContain('Previous 7 days —');
+    c.logout();
+    expect(c.traffic).toEqual([]);
+  });
+
   it('loads the signed-in owner’s access history and clears it on sign-out', async () => {
     const {c,fixture,run} = await sample();
     const calls = spyOn(Drive.prototype,'call').and.resolveTo({events:[

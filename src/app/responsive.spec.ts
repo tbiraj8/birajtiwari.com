@@ -1,3 +1,6 @@
+import { RecruiterComponent } from './components/recruiter.component';
+import { EvaluationComponent } from './labs/evaluation.component';
+import { ArchitectureComponent } from './labs/architecture.component';
 import { fakeAsync, tick, TestBed } from '@angular/core/testing';
 import { HomepageComponent } from './components/homepage/homepage.component';
 import { StorageProjectComponent } from './components/storage-project.component';
@@ -79,5 +82,37 @@ describe('Portfolio and drive layouts', () => {
       for (const details of fixture.nativeElement.querySelectorAll('details')) details.open = true;
       checkWidths(fixture.nativeElement);
     }
+  });
+});
+
+describe('Engineering portfolio', () => {
+  it('fits both labs at mobile and desktop widths', () => {
+    const evaluation = TestBed.createComponent(EvaluationComponent);
+    evaluation.detectChanges();
+    checkWidths(evaluation.nativeElement);
+    const architecture = TestBed.createComponent(ArchitectureComponent);
+    architecture.detectChanges();
+    checkWidths(architecture.nativeElement);
+  });
+
+  it('shows role-specific experience and prints the selection', () => {
+    const fixture = TestBed.createComponent(RecruiterComponent);
+    fixture.detectChanges();
+    const host: HTMLElement = fixture.nativeElement;
+    checkWidths(host);
+    expect(host.querySelector('a[href="/Biraj-Tiwari-Resume.pdf"]')).toBeTruthy();
+    const options = host.querySelectorAll<HTMLButtonElement>('.filters button');
+    options[1].click();
+    fixture.detectChanges();
+    expect(host.textContent).toContain('vgbench');
+    expect(host.textContent).not.toContain('Caterpillar');
+    options[2].click();
+    fixture.detectChanges();
+    expect(host.textContent).toContain('Caterpillar');
+    expect(host.textContent).not.toContain('vgbench');
+    checkWidths(host);
+    const print = spyOn(window, 'print');
+    host.querySelector<HTMLButtonElement>('.actions button')!.click();
+    expect(print).toHaveBeenCalled();
   });
 });

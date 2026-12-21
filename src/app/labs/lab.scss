@@ -1,0 +1,22 @@
+:host{display:block;min-height:100vh;background:#f5f6f9;color:#191b23;font:17px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:-.018em}
+.wrap{width:min(1080px,90%);margin:auto}
+.hero{background:radial-gradient(ellipse 72% 135% at 93% 120%,#277eff,#0a2358 45%,#04060e 90%);color:white;padding:clamp(50px,6vw,90px) 0 90px}
+h1,h2,h3{letter-spacing:-.04em;font-weight:650;line-height:1.1;margin:0}
+h1{font-size:clamp(42px,6vw,80px);margin:16px 0}
+h2{font-size:clamp(23px,2.3vw,30px)}
+.hero p{max-width:635px;color:#cad4e7;font-size:clamp(17px,1.55vw,21px)}
+.hero .label,small,label{font-size:14px;font-weight:550}
+.hero .label{color:#87c1ff}
+a{color:#0062bc;text-decoration:none}
+a:hover{text-decoration:underline}
+.body{padding-bottom:72px;margin-top:-44px}
+article,.controls,.prompt,aside{background:white;border-radius:24px;padding:clamp(18px,2.4vw,34px);margin-bottom:18px}
+.controls{display:flex;align-items:end;gap:16px;flex-wrap:wrap;box-shadow:0 8px 28px #1026530c}
+label{flex:1 1 180px;min-width:0;color:#4b566d}
+select,button,input{color:inherit;border:0;border-radius:13px;padding:13px 16px;background:#edf1f7;font-size:16px}
+select{display:block;width:100%;margin-top:6px}
+.primary{background:#006ade;color:white;font-weight:550}
+.primary:hover{background:#0056b5}
+.note{font-size:14px;color:#606779;max-width:85ch;margin:24px 0}
+:focus-visible{outline:3px solid #1684e5;outline-offset:3px}
+@media(max-width:600px){.controls>*{width:100%;flex-basis:100%}}

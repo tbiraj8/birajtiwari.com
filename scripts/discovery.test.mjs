@@ -34,3 +34,29 @@ test('public HTML is readable without JavaScript, with metadata and canonical UR
   assert.doesNotMatch(read('sitemap.xml'),/\.com\/storage/);
   assert.match(read('storage.html'),/name="robots" content="noindex"/);
 });
+
+test('blog index links to complete standalone articles in the production build',()=>{
+  const index=read('blog/index.html');
+  const links=[...index.matchAll(/href="\/(blog\/[^"]+\.html)"/g)].map(m=>m[1]).filter(path=>path!=='blog/index.html');
+  assert.equal(new Set(links).size,3);
+  for(const path of links){
+    const html=read(path);
+    assert.ok(html.includes('rel="canonical" href="'+root+path+'"'));
+    assert.ok(read('sitemap.xml').includes(root+path));
+    assert.match(html, /TechArticle/);
+    assert.match(html, /<h1>/);
+    assert.match(html, /href="\/(labs|projects)\//);
+  }
+});
+
+test('each interactive page has a canonical URL and a readable fallback', () => {
+  for (const path of ['resume','labs/architecture','labs/agent-evaluation']) {
+    const file = path.split('/').pop() + '.html';
+    const html = read(file);
+    assert.ok(html.includes('rel="canonical" href="' + root + path + '"'));
+    assert.ok(html.includes('property="og:url" content="' + root + path + '"'));
+    assert.match(html, /<h1>.+<\/h1>/);
+    assert.match(html, /<noscript>/);
+    assert.ok(readFileSync(new URL('./deploy.sh',import.meta.url),'utf8').includes(file));
+  }
+});

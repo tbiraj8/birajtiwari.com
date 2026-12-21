@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Resuming a photo backup after a dropped connection | Biraj Tiwari</title>
+<meta name="description" content="A six-part example shows what the browser can reuse, what it has to reread and when a file is ready.">
+<link rel="canonical" href="https://www.birajtiwari.com/blog/resumable-uploads.html"><link rel="stylesheet" href="/blog/notes.css">
+<meta property="og:title" content="Resuming a photo backup after a dropped connection"><meta property="og:description" content="A six-part example shows what the browser can reuse, what it has to reread and when a file is ready.">
+<meta property="og:url" content="https://www.birajtiwari.com/blog/resumable-uploads.html"><meta property="og:type" content="article">
+<link rel="describedby" href="/llms.txt" type="text/plain">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Resuming a photo backup after a dropped connection", "description": "A six-part example shows what the browser can reuse, what it has to reread and when a file is ready.", "url": "https://www.birajtiwari.com/blog/resumable-uploads.html", "author": {"@type": "Person", "name": "Biraj Tiwari", "url": "https://www.birajtiwari.com/"}}</script>
+</head><body>
+<header><nav><a href="/">Biraj Tiwari</a><a href="/blog/index.html">Engineering notes</a></nav></header>
+<main><small>Cloud storage · By Biraj Tiwari</small><h1>Resuming a photo backup after a dropped connection</h1>
+<p>My private drive splits a 96 MiB file into six 16 MiB parts. If the connection drops after four parts reach storage, the next attempt can send just 32 MiB. To make that safe, the browser first has to establish that it has the same file.</p>
+<h2>What survived the disconnect?</h2>
+<p>A progress indicator reports how much the browser tried to send. A connection can fail after storage accepts a part but before the confirmation reaches the browser. Trusting the last percentage on screen could mean sending the same bytes again.</p>
+<p>The drive keeps a pending upload record. When the user selects the file again, the browser reads it locally and calculates checksums. The API uses the destination, name, size and checksums to look for a matching upload, then asks S3 which parts are present.</p>
+<aside>For this example the client rereads 96 MiB from disk, reuses 64 MiB in storage and sends 32 MiB over the network.</aside>
+<h2>Limit the work that crosses the network</h2>
+<p>The API returns temporary links for missing parts. The browser sends those bytes directly to storage. For a small file, the extra coordination would add overhead, so this drive uses a single upload request up to 16 MiB.</p>
+<h2>Decide when the file becomes visible</h2>
+<p>After the parts are assembled, the API checks the object size and records its version in the catalog. If the browser disconnects during that last step, the object may already exist. The retry path checks the stored object before marking the transfer complete.</p>
+<p>The resume window in this project lasts 24 hours from initiation. A cleanup job eventually removes abandoned uploads. That boundary keeps unfinished backups from accumulating indefinitely.</p><p><a href="/projects/storage">Try the upload simulation ↗</a></p><h2>Read next</h2><a href="/blog/duplicate-events.html">The message that arrived twice</a></main>
+<footer><a href="/">Portfolio</a><a href="/#contact">Get in touch ↗</a></footer>
+</body></html>

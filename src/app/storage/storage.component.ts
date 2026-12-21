@@ -1,3 +1,4 @@
+import { TrafficComponent, TrafficDay } from './traffic.component';
 import { filters, matches, icon, types, usage } from './catalog';
 import { ThumbnailComponent } from './thumbnail';
 import { Component, ElementRef, NgZone, ViewChild, inject, OnInit, OnDestroy, HostListener } from '@angular/core';
@@ -11,12 +12,12 @@ import { ReportPage, summary, UploadBatch, UploadResult } from './uploads';
 import { archiveEntries, downloadZip, Job, roots } from './operations';
 
 type AuditEvent = {id:string; date:number; actor:string; action:string; item:string};
-type Panel = 'audit' | 'duplicates' | 'files' | 'bin' | 'people' | 'history' | 'starred' | 'recent';
+type Panel = 'analytics' | 'audit' | 'duplicates' | 'files' | 'bin' | 'people' | 'history' | 'starred' | 'recent';
 type Action = 'Set storage limit' | 'Paste' | 'New folder' | 'Rename' | 'Move' | 'Move to bin' | 'Revoke access' | 'Preview' | 'Delete forever';
 
 @Component({
   selector: 'app-storage',
-  imports: [FormsModule, DatePipe, ThumbnailComponent],
+  imports: [TrafficComponent, FormsModule, DatePipe, ThumbnailComponent],
   templateUrl: './storage.component.html',
   styleUrls: ['./storage.component.scss', '../components/folder.scss', './signin.scss']
 })
@@ -42,6 +43,7 @@ export class StorageComponent implements OnInit, OnDestroy {
     this.members = [];
     this.batch = undefined;
     this.events = [];
+    this.traffic = [];
     this.reports = [];
     this.notice = '';
     this.reset('files');
@@ -61,6 +63,7 @@ export class StorageComponent implements OnInit, OnDestroy {
   error = '';
   parallel = 4;
   batch?: UploadBatch;
+  traffic: TrafficDay[] = [];
   events: AuditEvent[] = [];
   reports: { date: number; rows: UploadResult[]; counts: ReturnType<typeof summary> }[] = [];
   sort = 'name';
@@ -69,7 +72,7 @@ export class StorageComponent implements OnInit, OnDestroy {
   readonly outcomes = ['uploaded', 'skipped', 'failed', 'cancelled'] as const;
   private readonly labels = {
     duplicates: 'Duplicates', files: 'My files', bin: 'Recycle bin', starred: 'Starred', recent: 'Recent',
-    audit: 'Access history', people: 'Access', history: 'Upload history'
+    analytics: 'Website traffic', audit: 'Access history', people: 'Access', history: 'Upload history'
   };
 
   checked = new Set<string>();
@@ -384,7 +387,10 @@ export class StorageComponent implements OnInit, OnDestroy {
 
   show(panel: Panel, owner = '') {
     void this.run(async () => {
-      if (panel === 'people') await this.users();
+      if (panel === 'analytics') {
+        if (!this.data?.admin || !this.data.analytics) return;
+        this.traffic = (await this.drive.call<{days: TrafficDay[]}>('analytics')).days;
+      } else if (panel === 'people') await this.users();
       else if (panel === 'audit') this.events = (await this.drive.call<{events:AuditEvent[]}>('audit')).events;
       else if (panel === 'history') await this.history();
       else await this.load(owner);

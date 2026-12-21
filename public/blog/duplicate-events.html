@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The message that arrived twice | Biraj Tiwari</title>
+<meta name="description" content="A lost acknowledgement can cause a second delivery. Walk through how a worker can avoid a second write.">
+<link rel="canonical" href="https://www.birajtiwari.com/blog/duplicate-events.html"><link rel="stylesheet" href="/blog/notes.css">
+<meta property="og:title" content="The message that arrived twice"><meta property="og:description" content="A lost acknowledgement can cause a second delivery. Walk through how a worker can avoid a second write.">
+<meta property="og:url" content="https://www.birajtiwari.com/blog/duplicate-events.html"><meta property="og:type" content="article">
+<link rel="describedby" href="/llms.txt" type="text/plain">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "The message that arrived twice", "description": "A lost acknowledgement can cause a second delivery. Walk through how a worker can avoid a second write.", "url": "https://www.birajtiwari.com/blog/duplicate-events.html", "author": {"@type": "Person", "name": "Biraj Tiwari", "url": "https://www.birajtiwari.com/"}}</script>
+</head><body>
+<header><nav><a href="/">Biraj Tiwari</a><a href="/blog/index.html">Engineering notes</a></nav></header>
+<main><small>Distributed systems · By Biraj Tiwari</small><h1>The message that arrived twice</h1>
+<p>Imagine a worker records an event, then loses its connection before it can acknowledge the message. The queue still has an outstanding delivery. A second worker receives the same event. What should it do?</p>
+<h2>Separate delivery from the effect</h2>
+<p>Consider a fictional event called T42. The goal is for exactly one ledger change to be associated with T42, even if the worker sees several deliveries. Give the event a stable identifier that survives a retry.</p>
+<p>A worker could check for T42, apply the change, and then mark the event as processed. That leaves a gap. A crash between the last two steps produces a ledger change without a matching record of the event.</p>
+<aside>In this example, the event record and the ledger change belong in one transaction. Either both become durable or neither does.</aside>
+<h2>Replay the failure</h2>
+<p>The first worker commits both records. Its acknowledgement never arrives. On redelivery, the second worker encounters the existing event ID. It verifies that the event matches the original, skips the duplicate effect and acknowledges the message.</p>
+<p>If the first worker failed before commit, the second worker can still perform the change. A uniqueness constraint on the event ID also handles two workers racing to process the same event.</p>
+<h2>Know the boundary</h2>
+<p>A database transaction cannot roll back an email that has already been sent. For external effects, store an outgoing task in the same transaction and give its consumer a stable key for handling retries. Test the failure just before and just after each handoff.</p>
+<p>In the explorer, select Trade processing and simulate a duplicate event. The diagram illustrates the lost acknowledgement path with fictional data.</p><p><a href="/labs/architecture">Trace a duplicate event ↗</a></p><h2>Read next</h2><a href="/blog/agent-regressions.html">What a pass rate hides</a></main>
+<footer><a href="/">Portfolio</a><a href="/#contact">Get in touch ↗</a></footer>
+</body></html>

@@ -13,5 +13,18 @@ export const routes: Routes = [
     title: 'Resumable uploads with Amazon S3 | Biraj Tiwari',
     loadComponent: () => import('./components/storage-project.component').then(m => m.StorageProjectComponent)
   },
+  {
+    path: 'labs/agent-evaluation',
+    title: 'AI Agent Evaluation Playground | Biraj Tiwari',
+    loadComponent: () => import('./labs/evaluation.component').then(m => m.EvaluationComponent)
+  },
+  {
+    path: 'labs/architecture', title: 'Architecture Explorer | Biraj Tiwari',
+    loadComponent: () => import('./labs/architecture.component').then(m => m.ArchitectureComponent)
+  },
+  {
+    path: 'resume', title: 'Engineering résumé | Biraj Tiwari',
+    loadComponent: () => import('./components/recruiter.component').then(m => m.RecruiterComponent)
+  },
   { path: '**', redirectTo: '' }
 ];

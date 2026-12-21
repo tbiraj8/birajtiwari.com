@@ -5,17 +5,18 @@ set -euo pipefail
 : "${CLOUDFRONT_DISTRIBUTION_ID:?Set CLOUDFRONT_DISTRIBUTION_ID to the website stack distribution output}"
 
 site_output="dist/client/browser"
-for page in index.html storage.html storage-project.html; do
+pages=(storage.html storage-project.html resume.html architecture.html agent-evaluation.html index.html)
+for page in "${pages[@]}"; do
   test -s "$site_output/$page"
 done
 test -s "$site_output/favicon.ico"
 
 # Assets first; preserve older bundles for browsers with the previous page open.
 aws s3 sync "$site_output/" "s3://$SITE_BUCKET/" \
-  --exclude "*.html" --cache-control 'public,max-age=300' --only-show-errors
+  --exclude "*.html" --include "blog/*.html" --cache-control 'public,max-age=300' --only-show-errors
 
 # Entry point last, after every referenced bundle has been uploaded.
-for page in storage.html storage-project.html index.html; do
+for page in "${pages[@]}"; do
   aws s3 cp "$site_output/$page" "s3://$SITE_BUCKET/$page" \
   --content-type 'text/html; charset=utf-8' \
   --cache-control 'no-cache,max-age=0,must-revalidate' --only-show-errors

@@ -32,6 +32,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Refresh public GitHub metadata
+        run: node scripts/github-snapshot.mjs
+
       - name: Build Angular project
         run: npm run build -- --configuration production
 

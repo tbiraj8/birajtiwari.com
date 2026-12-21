@@ -1,0 +1,52 @@
+<portfolio-nav/>
+<main>
+  <div class="hero"><div class="wrap">
+    <p class="label">Engineering labs / 01</p>
+    <h1>Evaluate an AI agent.</h1>
+    <p>Does a faster answer still get the job done? Compare two simulated agents on the same task, then inspect the steps behind their answers.</p>
+  </div></div>
+  <div class="wrap body">
+    <div class="controls">
+      <label>Scenario<select [ngModel]="index" (ngModelChange)="configure($event,agent)">
+        @for (t of tasks;track t.name){<option [ngValue]="$index">{{t.name}}</option>}
+      </select></label>
+      <label>Compare baseline with<select [ngModel]="agent" (ngModelChange)="configure(index,$event)">
+        @for (a of agents.slice(1);track a){<option [value]="a">{{a}}</option>}
+      </select></label>
+      <button class="primary" (click)="running ? stop() : run()">{{running?'Show results':'▶  Run evaluation'}}</button>
+    </div>
+    <section class="prompt">
+      <small>Customer request</small><h2>“{{task.prompt}}”</h2>
+      <p><b>Test facts</b> · {{task.source}}</p>
+    </section>
+    <div class="compare">
+      @for (row of rows;track row.agent){
+        <article>
+          <div class="head"><h2>{{row.agent}}</h2><b>{{running?'Testing…':row.passed+' / '+row.checks.length+' passed'}}</b></div>
+          @if (!running) {
+            <div class="metrics"><div><strong>{{row.score}}%</strong>Checks passed</div><div><strong>{{row.ms}} ms</strong>Latency</div><div><strong>${{row.cost}}</strong>Est. cost</div></div>
+            <p class="answer">{{row.answer}}</p>
+            <ul>@for (c of row.checks;track c.label){
+              <li [class.fail]="!c.passed">{{c.passed?'✓ Pass':'× Fail'}} · {{c.label}}</li>
+            }</ul>
+          }
+          <details [open]="running"><summary>Execution trace · {{row.tokens}} tokens</summary>
+            <ol>@for (item of row.steps;track $index){
+              @if(!running || $index < step){<li>{{item}}</li>}
+            }</ol>
+          </details>
+        </article>
+      }
+    </div>
+    <aside aria-live="polite">
+      @if (running){Replaying step {{step+1}} of {{maxSteps}}}
+      @else {
+        <h2>{{delta>0?'+':''}}{{delta}} percentage points · {{regressions.length}} {{regressions.length===1?'regression':'regressions'}}</h2>
+        <p>{{rows[1].passed===rows[1].checks.length?'All checks passed. Compare the additional time and cost with the baseline.':task.advice}}</p>
+        @for (r of regressions;track r.label){<div>Lost check · {{r.label}}</div>}
+      }
+    </aside>
+    <p class="note">This browser demo replays fictional answers, tool calls, timings and token counts. The score is the share of three rules passed. A regression is a previously passing rule that fails. Cost assumes $2 per million tokens. No model requests or charges.</p>
+    <a href="/labs/architecture">Explore the architecture ↗</a>
+  </div>
+</main>

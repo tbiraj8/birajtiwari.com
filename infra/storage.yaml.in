@@ -4,6 +4,11 @@ Metadata:
   AWSToolsMetrics:
     AWSAgentToolkit: aws-cloudformation@3
 Parameters:
+  WebsiteDistributionId:
+    Type: String
+    Description: Existing portfolio distribution for administrator metrics. Blank disables analytics.
+    Default: ''
+    AllowedPattern: '^([A-Z0-9]{8,32})?$'
   GoogleClientId:
     Type: String
     AllowedPattern: '^[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$'
@@ -15,6 +20,8 @@ Parameters:
     Type: String
     Default: birajtiwari.com
     AllowedPattern: '^[a-z0-9][a-z0-9.-]+[a-z0-9]$'
+Conditions:
+  AnalyticsEnabled: !Not [!Equals [!Ref WebsiteDistributionId, '']]
 Resources:
   Files:
     Type: AWS::S3::Bucket
@@ -97,7 +104,7 @@ Resources:
     Metadata:
       com.aws.cloudformation.Context:
         why: API and scheduled cleanup share scoped storage access.
-        must: [No website bucket access, No bucket administration]
+        must: [No website bucket access, No bucket administration, Read metrics only when explicitly configured]
     Properties:
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
@@ -110,6 +117,15 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
+              - !If
+                - AnalyticsEnabled
+                - Effect: Allow
+                  Action: cloudwatch:GetMetricStatistics
+                  Resource: '*'
+                  Condition:
+                    StringEquals:
+                      aws:RequestedRegion: us-east-1
+                - !Ref AWS::NoValue
               - Effect: Allow
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
                 Resource: !GetAtt Logs.Arn
@@ -132,7 +148,7 @@ Resources:
     Metadata:
       com.aws.cloudformation.Context:
         why: Authorize each operation and sign bounded transfers directly to S3.
-        must: [Only trust validated gateway claims, Never proxy file data]
+        must: [Only trust validated gateway claims, Never proxy file data, Only admin can read the fixed distribution metrics]
     Properties:
       FunctionName: !Sub '${AWS::StackName}-drive'
       Runtime: python3.13
@@ -146,6 +162,7 @@ Resources:
           TABLE: !Ref Catalog
           ADMIN: !Ref AdminEmail
           CLIENT_ID: !Ref GoogleClientId
+          WEBSITE_DISTRIBUTION: !Ref WebsiteDistributionId
       Code:
         ZipFile: |
           # INSERT_STORAGE_HANDLER

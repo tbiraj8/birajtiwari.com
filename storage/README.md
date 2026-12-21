@@ -181,3 +181,9 @@ applying the storage template separately.
   Preview and download signing read the requested path. Listing and most edits
   still load one owner's metadata tree. For large
   file counts, use indexed folder queries and paginated cleanup workers.
+
+### Optional website traffic
+
+Leave `WebsiteDistributionId` blank to keep analytics disabled. To enable, set it to the web stack's existing `DistributionId` output when updating the storage stack. This adds no resources. The Lambda role gains `cloudwatch:GetMetricStatistics` for us-east-1 across metrics in that region. The handler checks the administrator identity and fixes the distribution, date range and metrics server-side.
+
+Open Website traffic in Storage as the administrator. Each open or refresh makes two CloudWatch reads, which may incur API charges. The panel reports aggregate requests and bytes downloaded for complete UTC days, including bots and assets. It collects no visitor identifiers.

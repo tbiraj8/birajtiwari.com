@@ -52,10 +52,13 @@
         <button [class.current]="panel === 'history'" (click)="show('history')"><i class="fas fa-arrow-up-from-bracket"></i> Upload history</button>
         <button [class.current]="panel === 'bin' && mine" (click)="show('bin')"><i class="fas fa-trash-can"></i> Recycle bin</button>
         @if (data.admin) {
-          <button [class.current]="panel === 'people' || (!mine && panel !== 'history' && panel !== 'audit')" (click)="show('people')"><i class="fas fa-users"></i> Access</button>
+          @if (data.analytics) {
+            <button [class.current]="panel === 'analytics'" (click)="show('analytics')"><i class="fas fa-chart-line"></i> Website traffic</button>
+          }
+          <button [class.current]="panel === 'people' || (!mine && panel !== 'history' && panel !== 'audit' && panel !== 'analytics')" (click)="show('people')"><i class="fas fa-users"></i> Access</button>
         }
       </nav>
-      @if (panel !== 'people' && panel !== 'history' && panel !== 'audit') {
+      @if (panel !== 'people' && panel !== 'history' && panel !== 'audit' && panel !== 'analytics') {
         <small><i class="fas fa-cloud"></i> {{ size(data.bytes) }} used
           @if (data.quota) { of {{ size(data.quota) }} }
           @if (data.reserved) { <br>{{ size(data.reserved) }} reserved for unfinished transfers }
@@ -176,7 +179,12 @@
         </div>
       }
       @if (notice) { <div class="confirmation" role="status">{{ notice }}</div> }
-      @if (panel === 'audit') {
+      @if (panel === 'analytics') {
+        @if (data.admin && data.analytics) {
+          <div class="bar"><h1>Website traffic</h1><button (click)="show('analytics')">Refresh</button></div>
+          <app-traffic [days]="traffic" />
+        }
+      } @else if (panel === 'audit') {
         <div class="bar"><h1>Access history</h1><button (click)="show('audit')">Refresh</button></div>
         <p>Latest 100 events from the last 30 days. Includes administrator visits and links issued for previews, thumbnails and downloads. A link does not confirm a completed download.</p>
         @for (event of events; track event.id) {

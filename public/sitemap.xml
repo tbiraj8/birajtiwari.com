@@ -2,4 +2,11 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://www.birajtiwari.com/</loc></url>
   <url><loc>https://www.birajtiwari.com/projects/storage</loc></url>
+  <url><loc>https://www.birajtiwari.com/labs/agent-evaluation</loc></url>
+  <url><loc>https://www.birajtiwari.com/labs/architecture</loc></url>
+  <url><loc>https://www.birajtiwari.com/blog/agent-regressions.html</loc></url>
+  <url><loc>https://www.birajtiwari.com/blog/duplicate-events.html</loc></url>
+  <url><loc>https://www.birajtiwari.com/blog/index.html</loc></url>
+  <url><loc>https://www.birajtiwari.com/blog/resumable-uploads.html</loc></url>
+  <url><loc>https://www.birajtiwari.com/resume</loc></url>
 </urlset>

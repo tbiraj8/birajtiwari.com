@@ -16,6 +16,7 @@ export interface Listing {
   email: string;
   owner: string;
   admin: boolean;
+  analytics?: boolean;
   bytes: number;
   quota?: number;
   reserved?: number;

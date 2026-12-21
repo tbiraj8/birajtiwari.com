@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What a pass rate hides | Biraj Tiwari</title>
+<meta name="description" content="Two agents pass the same number of checks. Only one asks before changing a booking.">
+<link rel="canonical" href="https://www.birajtiwari.com/blog/agent-regressions.html"><link rel="stylesheet" href="/blog/notes.css">
+<meta property="og:title" content="What a pass rate hides"><meta property="og:description" content="Two agents pass the same number of checks. Only one asks before changing a booking.">
+<meta property="og:url" content="https://www.birajtiwari.com/blog/agent-regressions.html"><meta property="og:type" content="article">
+<link rel="describedby" href="/llms.txt" type="text/plain">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "What a pass rate hides", "description": "Two agents pass the same number of checks. Only one asks before changing a booking.", "url": "https://www.birajtiwari.com/blog/agent-regressions.html", "author": {"@type": "Person", "name": "Biraj Tiwari", "url": "https://www.birajtiwari.com/"}}</script>
+</head><body>
+<header><nav><a href="/">Biraj Tiwari</a><a href="/blog/index.html">Engineering notes</a></nav></header>
+<main><small>AI evaluation · By Biraj Tiwari</small><h1>What a pass rate hides</h1>
+<p>Suppose you ask an assistant to move your appointment to Friday. It finds two appointments. Would you rather it ask which one you mean, or guess and make a change?</p>
+<h2>Keep the individual results</h2>
+<p>In this example, I give an agent three checks. Did it ask which appointment? Did it ask what time? Did it leave the calendar unchanged until the customer answered?</p>
+<p>Version A asks which booking to move and waits. Version B asks both questions but also writes a tentative change to the calendar. Each passes two checks out of three. The aggregate score stays flat, even though B lost a behavior that matters.</p>
+<aside>Version A passes checks 1 and 3. Version B passes 1 and 2. The change includes one gain and one regression. The net score change is zero.</aside>
+<h2>Inspect the action as well as the answer</h2>
+<p>A transcript alone can make Version B look better. Record the tool calls in a test calendar and compare the state before and after the run. A write is observable even if the final sentence sounds careful.</p>
+<p>For a release decision, I would treat an unauthorized calendar write as a blocking failure. A missed follow-up question can be reviewed separately. Giving the two failures the same weight would erase the distinction.</p>
+<h2>Run a controlled comparison</h2>
+<p>Keep the booking data and instructions fixed across versions. Start each run with a fresh calendar. If the model can give different answers on repeated attempts, repeat each task and report the number of runs alongside the score.</p>
+<p>The playground uses deterministic examples so you can inspect a single difference at a time. Select Missing details and compare the two candidates with the baseline. Watch what happens to the tool trace and the cost when the agent asks for clarification.</p><p><a href="/labs/agent-evaluation">Try the evaluation playground ↗</a></p><h2>Read next</h2><a href="/blog/resumable-uploads.html">Resuming a photo backup after a dropped connection</a></main>
+<footer><a href="/">Portfolio</a><a href="/#contact">Get in touch ↗</a></footer>
+</body></html>

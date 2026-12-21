@@ -108,6 +108,27 @@ class StorageTests(unittest.TestCase):
         self.api.handler({"source":"aws.events"}, None)
         self.assertFalse(list(self.api.records("audit#" + ALICE)))
 
+    def test_analytics_is_admin_only_and_fixed_to_one_distribution(self):
+        with patch.dict(os.environ, WEBSITE_DISTRIBUTION=""):
+            self.call(ADMIN, "analytics", 404)
+            self.assertNotIn("analytics", self.call(ADMIN, "list"))
+        with patch.dict(os.environ, WEBSITE_DISTRIBUTION="SITETEST123"):
+            self.assertTrue(self.call(ADMIN, "list")["analytics"])
+            self.assertNotIn("analytics", self.call(ALICE, "list"))
+            with patch.object(self.api.boto3, "client") as client:
+                self.call(ALICE, "analytics", 403, owner=ADMIN)
+                client.assert_not_called()
+                def metrics(**kwargs):
+                    self.assertEqual(kwargs["Dimensions"][0]["Value"], "SITETEST123")
+                    self.assertEqual(kwargs["Namespace"], "AWS/CloudFront")
+                    return {"Datapoints":[{"Timestamp":kwargs["StartTime"], "Sum":12}]}
+                client.return_value.get_metric_statistics.side_effect = metrics
+                rows = self.call(ADMIN, "analytics", distribution="OTHER")["days"]
+                self.assertEqual(len(rows), 14)
+                self.assertEqual(rows[0]["requests"], 12)
+                self.assertEqual(rows[0]["downloaded"], 12)
+                self.assertIsNone(rows[-1]["requests"])
+
     def test_resume_multipart(self):
         import hashlib
         data = [b"x" * self.api.CHUNK, b"end"]

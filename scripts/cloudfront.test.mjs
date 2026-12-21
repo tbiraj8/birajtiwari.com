@@ -40,3 +40,11 @@ test('asset paths retain normal S3 missing-file behavior', () => {
 test('an unexpected host cannot become a redirect destination', () => {
   assert.equal(handle('untrusted.example', '/').statusCode, undefined);
 });
+
+test('labs and résumé use dedicated HTML with or without a trailing slash', () => {
+  for (const path of ['/resume','/labs/architecture','/labs/agent-evaluation']) {
+    for (const slash of ['', '/']) {
+      assert.equal(handle('www.birajtiwari.com',path+slash).uri, '/' + path.split('/').pop() + '.html');
+    }
+  }
+});

@@ -1,5 +1,6 @@
 """Private drive HTTP API and scheduled recycle bin cleanup."""
 import base64
+from datetime import datetime, timezone
 import json
 import os
 import re
@@ -527,9 +528,34 @@ class Drive:
             }}])
 
 
+def traffic(distribution):
+    # Complete UTC days only. Missing observations are different from zero requests.
+    end = int(time.time()) // DAY * DAY
+    start = end - 14 * DAY
+    client = boto3.client("cloudwatch", region_name="us-east-1")
+    days = {t: dict(date=datetime.fromtimestamp(t, timezone.utc).date().isoformat(),
+                    requests=None, downloaded=None) for t in range(start, end, DAY)}
+    for name, field in (("Requests", "requests"), ("BytesDownloaded", "downloaded")):
+        response = client.get_metric_statistics(
+            Namespace="AWS/CloudFront", MetricName=name, Period=DAY, Statistics=["Sum"],
+            StartTime=datetime.fromtimestamp(start, timezone.utc),
+            EndTime=datetime.fromtimestamp(end, timezone.utc),
+            Dimensions=[dict(Name="DistributionId", Value=distribution), dict(Name="Region", Value="Global")])
+        for point in response["Datapoints"]:
+            stamp = int(point["Timestamp"].timestamp()) // DAY * DAY
+            if stamp in days:
+                days[stamp][field] = int(point["Sum"])
+    return {"days": list(days.values())}
+
+
 def dispatch(email, body):
     admin = email == ADMIN
     action = body.get("action")
+    distribution = os.environ.get("WEBSITE_DISTRIBUTION")
+    if action == "analytics":
+        require(admin, "Administrator access required.", 403)
+        require(distribution, "Website analytics is disabled.", 404)
+        return traffic(distribution)
     if action == "quota":
         require(admin, "Administrator access required.", 403)
         target, quota = gmail(body.get("email")), body.get("quota")
@@ -565,6 +591,8 @@ def dispatch(email, body):
                 "Access denied.", 403)
     path = (body.get("id") or "") if action in ("preview", "download") else None
     result = Drive(owner, read_path=path).apply(action, body)
+    if action == "list" and admin and distribution:
+        result["analytics"] = True
     # Record issuance, not completion. Avoid persisting file names, URLs or tokens.
     if action in ("preview", "download") or (owner != email and action == "list" and not body.get("offset")):
         now = int(time.time())

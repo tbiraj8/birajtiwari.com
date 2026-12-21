@@ -5,7 +5,7 @@
       <svg width="44" height="32" viewBox="0 0 44 32" fill="none" aria-hidden="true"><path d="M5 5h10a5 5 0 0 1 0 10H5m0-10v21h11a5.5 5.5 0 0 0 0-11M25 5h16M33 5v21" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/></svg>
     </a>
     <div class="links">
-      <a href="#experience">Experience</a><a href="#project">Project</a><a href="#about">About</a>
+      <a href="#experience">Experience</a><a href="/labs/agent-evaluation">AI lab</a><a href="/blog/index.html">Blog</a><a href="#about">About</a>
       <a href="/storage">Storage <span aria-hidden="true">↗</span></a>
     </div>
     <a class="contact-link" href="#contact">Get in touch</a>
@@ -36,6 +36,7 @@
   <section id="experience" class="wrap block">
     <p class="kicker">Experience</p>
     <h2>Systems I’ve built.</h2>
+    <a class="more" href="/resume">Explore my résumé by role →</a>
     <ul class="impact" aria-label="Selected engineering results">
       <li><strong>10M+</strong>trades processed daily at Vanguard</li>
       <li><strong>50%</strong>lower infrastructure costs for trade processing</li>
@@ -47,6 +48,7 @@
         <h3>Testing AI agents before release</h3>
         <p>Engineers used to queue a pipeline request to evaluate a change. I built and released <code>vgbench</code>, a command-line tool that lets them simulate tasks, score an agent’s responses and generate a report on their own machine or in continuous integration.</p>
         <p>I automated nightly and on-demand runs in GitHub Actions. The reports flag regressions so teams can see which tasks got worse before they ship a change.</p>
+        <p><a class="more" href="/labs/agent-evaluation">Try a simulated agent evaluation ↗</a></p>
         <h3>Expanding the LLM gateway into Europe and Asia</h3>
         <p>I led the rollout of Vanguard’s enterprise LLM gateway in both regions. I used AWS Application Load Balancers and Route 53 to distribute requests, kept prompts on private network paths and limited access with AWS IAM.</p>
         <div class="tags"><span>Agent evaluation</span><span>Okta SSO</span><span>GitHub Actions OIDC</span><span>Route 53</span></div>
@@ -60,6 +62,7 @@
         <p>I split a legacy monolith into cloud services, halving infrastructure costs and adding failover across regions. Distributed tracing in Honeycomb and Splunk helped engineers follow a trade across services when something went wrong.</p>
         <h3>Moving from monthly to weekly releases</h3>
         <p>I built reusable GitHub Actions workflows and CloudFormation templates that automated testing and deployment across more than 120 repositories.</p>
+        <p><a href="/labs/architecture" class="more">Explore request flows and failures ↗</a></p>
         <div class="tags"><span>Microservices</span><span>CloudFormation</span><span>Honeycomb</span><span>Splunk</span></div>
       </div>
     </details>
@@ -101,6 +104,7 @@
       <p>At Vanguard, I used to follow a trade across services to find out where it stalled. Today I help engineers answer a different question. After a change to an AI agent, which tasks does it handle better, and where did it get worse?</p>
       <p>That question connects my work to my graduate studies at Georgia Tech, where I focus on AI, distributed systems and machine learning.</p>
       <a class="more" href="https://www.linkedin.com/in/tbiraj/">More on LinkedIn ↗</a>
+      <div id="ask"><app-ask></app-ask></div>
     </div>
   </section>
 
@@ -139,6 +143,12 @@
     <details><summary><strong>Frontend &amp; data analysis</strong><b aria-hidden="true"></b></summary>
       <div class="tags"><span>Angular</span><span>NumPy</span><span>Pandas</span><span>Matplotlib</span></div>
     </details>
+  </section>
+  <section id="github" class="wrap tools">
+    <p class="kicker">GitHub</p>
+    <h2>Recent projects.</h2>
+    <github-projects></github-projects>
+    <p><a class="more" href="https://github.com/tbiraj8">All public repositories ↗</a></p>
   </section>
   <section id="contact">
     <div class="wrap split block">

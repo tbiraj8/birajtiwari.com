@@ -1,0 +1,19 @@
+.flow,.buttons{display:flex;justify-content:space-between;gap:24px}
+.flow{margin:32px 0}
+.flow button{flex:1;position:relative;font-weight:550;font-size:15px;transition:background .35s}
+.flow button+button:before{content:'→';position:absolute;right:100%;width:24px;top:40%;color:#485571}
+.flow span{display:block;margin:auto auto 10px;width:32px;line-height:32px;background:#ffffff80;border-radius:50%;color:#143360}
+.reached{background:#cde3ff}
+.fault,[aria-pressed=true]{color:#843110;background:#ffe0c8}
+[aria-current]{box-shadow:0 0 0 2px #006ade;background:#006ade;color:white}
+section{padding:24px;border-radius:16px;background:#f4f7fc;margin-bottom:18px}
+section p{margin:12px 0 0;max-width:70ch}
+button:disabled{opacity:.45}
+@media(max-width:810px){
+ .flow{flex-direction:column;gap:18px;margin:16px 0}
+ .flow button{text-align:left;padding:8px 14px}
+ .flow span{display:inline-block;margin:0 12px 0 0;text-align:center}
+ .flow button+button:before{content:'↓';left:26px;top:-20px}
+ .buttons{gap:6px}
+}
+@media(prefers-reduced-motion:reduce){.flow button{transition:none}}
