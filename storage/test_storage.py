@@ -130,3 +130,71 @@ class StorageTests(unittest.TestCase):
         self.call(ADMIN, "access", email=ALICE, enabled=False)
         self.call(ALICE, "complete", 403, id=item)
         self.call(ALICE, "upload", 403, name="file", size=2)
+
+    def test_duplicate_and_conflict(self):
+        import hashlib
+        def start(data, parent=""):
+            return self.call(ALICE, "upload", parent=parent, name="a.jpg", size=len(data),
+                             deduplicate=True, digest=hashlib.md5(data).hexdigest())
+
+        def finish(upload, data):
+            self.api.s3.put_object(Bucket=self.api.BUCKET, Key="files/" + ALICE + "/" + upload["id"], Body=data)
+            return self.call(ALICE, "complete", id=upload["id"])
+
+        a, b = start(b"abc"), start(b"abc")
+        self.assertEqual(finish(a, b"abc")["name"], "a.jpg")
+        self.assertTrue(finish(b, b"abc")["skipped"])
+        self.assertTrue(self.call(ALICE, "upload", deduplicate=True, name="a.jpg", size=3)["compare"])
+        self.assertTrue(start(b"abc")["skipped"])
+        self.assertEqual(finish(start(b"xyz"), b"xyz")["name"], "a (2).jpg")
+        self.assertTrue(start(b"xyz")["skipped"])
+        self.assertEqual(self.call(ALICE, "list")["bytes"], 6)
+        folder = self.call(ALICE, "folder", name="photos", reuse=True)["id"]
+        self.assertEqual(folder, self.call(ALICE, "folder", name="photos", reuse=True)["id"])
+        self.assertEqual(finish(start(b"abc", folder), b"abc")["name"], "a.jpg")
+
+    def test_legacy_same_name(self):
+        item = self.upload()
+        self.api.table.update_item(Key={"pk":"drive#" + ALICE, "id":item}, UpdateExpression="REMOVE etag")
+        result = self.call(ALICE, "upload", name="a.jpg", size=3, deduplicate=True,
+                           digest="900150983cd24fb0d6963f7d28e17f72")
+        self.assertTrue(result["skipped"])
+
+    def test_delete_only_confirmed_own_trash(self):
+        folder = self.call(ALICE, "folder", name="folder")["id"]
+        sub = self.call(ALICE, "folder", name="child", parent=folder)["id"]
+        self.upload(sub)
+        other = self.upload()
+        self.call(ALICE, "delete", 409, id=folder, confirm=True)
+        self.call(ALICE, "trash", id=folder)
+        self.call(ALICE, "delete", 409, id=folder)
+        self.call(ALICE, "delete", 409, id=folder, confirm=True, expires=1)
+        self.call(ALICE, "delete", 409, id=sub, confirm=True)
+        expiry = self.api.Drive(ALICE).nodes[folder]["expires"]
+        self.call(ADMIN, "delete", 403, owner=ALICE, id=folder, confirm=True, expires=int(expiry))
+        self.call(ALICE, "delete", id=folder, confirm=True, expires=int(expiry))
+        self.call(ALICE, "restore", 404, id=folder)
+        self.assertEqual(list(self.api.Drive(ALICE).nodes), [other])
+        self.assertEqual(len(self.api.s3.list_object_versions(Bucket=self.api.BUCKET)["Versions"]), 1)
+
+    def test_report_permissions_and_expiration(self):
+        report = dict(batch="1800000000000-"+"a"*36, part=0, rows=[
+            {"path":"folder/test", "status":"failed", "detail":"Upload interrupted"}])
+        self.call(ALICE, "report", **report)
+        self.call(ALICE, "report", **report)
+        self.call(ADMIN, "history", 403, owner=ALICE)
+        self.assertEqual(self.call(ADMIN, "history")["parts"], [])
+        self.assertEqual(self.call(ALICE, "history")["parts"], [dict(batch=report["batch"],rows=report["rows"])])
+        self.assertEqual(self.call(ALICE, "list")["items"], [])
+        with patch("index.time.time", return_value=2300000000):
+            self.assertEqual(self.call(ALICE, "history")["parts"], [])
+
+    def test_stars_and_cancelled_destination(self):
+        parent = self.call(ALICE, "folder", name="Photos")["id"]
+        self.call(ALICE, "star", id=parent, starred=True)
+        self.assertTrue(self.call(ALICE, "list")["items"][0]["starred"])
+        self.call(ADMIN, "star", 403, owner=ALICE, id=parent, starred=False)
+        pending = self.upload(parent, complete=False)
+        self.call(ALICE, "trash", id=parent)
+        self.call(ALICE, "complete", 400, id=pending)
+        self.assertEqual(self.call(ALICE, "list")["bytes"], 0)

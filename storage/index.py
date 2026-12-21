@@ -85,6 +85,35 @@ def encode(values):
     return {k: TypeSerializer().serialize(v) for k, v in values.items()}
 
 
+def upload_history(email, body):
+    # Store small, owner-only reports separately from the working file tree.
+    pk = "uploads#" + email
+    now = int(time.time())
+    if body["action"] == "report":
+        batch, part, rows = body.get("batch"), body.get("part"), body.get("rows")
+        require(isinstance(batch, str) and re.fullmatch(r"[0-9]{13}-[a-f0-9-]{36}", batch))
+        require(type(part) is int and 0 <= part < 1000000)
+        require(isinstance(rows, list) and 1 <= len(rows) <= 25)
+        for row in rows:
+            require(isinstance(row, dict) and set(row) == {"path", "status", "detail"})
+            require(all(isinstance(x, str) for x in row.values()))
+            require(len(row["path"]) <= 1024 and len(row["detail"]) <= 384)
+            require(row["status"] in ("uploaded", "failed", "skipped", "cancelled"))
+        table.put_item(Item=dict(pk=pk, id=f"{batch}#{part:06}", rows=rows,
+                                  batch=batch, expires=now + 30 * DAY))
+        return {}
+    args = dict(KeyConditionExpression="pk = :p", ExpressionAttributeValues={":p": pk},
+                ConsistentRead=True, ScanIndexForward=False, Limit=12)
+    cursor = body.get("cursor")
+    if cursor:
+        require(isinstance(cursor, str) and len(cursor) < 100)
+        args["ExclusiveStartKey"] = {"pk": pk, "id": cursor}
+    page = table.query(**args)
+    return {"parts": [dict(batch=r["batch"], rows=r["rows"]) for r in page["Items"]
+                      if r["expires"] > now],
+            "cursor": page.get("LastEvaluatedKey", {}).get("id")}
+
+
 class Drive:
     """Read a user's tree consistently and serialize edits across tabs using a revision."""
     def __init__(self, owner):
@@ -137,10 +166,40 @@ class Drive:
         offset = body.get("offset", 0)
         require(type(offset) is int and offset >= 0)
         require(not offset or body.get("revision") == self.rev, "Drive changed. Refresh and retry.", 409)
-        return {"items": [{k: v for k, v in n.items() if k not in ("pk", "version", "original")}
+        return {"items": [{k: v for k, v in n.items() if k not in ("pk", "version", "original", "etag")}
                           for n in visible[offset:offset+500]], "revision": self.rev,
                 "more": len(visible) > offset+500,
                 "bytes": sum(n.get("size", 0) for n in self.nodes.values() if n["kind"] == "file")}
+
+    def duplicate(self, parent, name, size, digest):
+        # The app only writes single-PUT SSE-S3 objects. Their ETags can identify
+        # accidental duplicates, including files uploaded before ETags were stored.
+        for n in self.nodes.values():
+            if (n["parent"] != parent or n["kind"] != "file" or n.get("expires")
+                    or name not in (n["name"], n.get("sourceName")) or n["size"] != size):
+                continue
+            if not digest:
+                return {"compare": True}
+            etag = n.get("etag")
+            if not etag:
+                obj = s3.head_object(Bucket=BUCKET, Key=self.key(n), VersionId=n["version"])
+                etag = obj["ETag"].strip('"')
+            if etag == digest:
+                return {"skipped": True, "id": n["id"], "name": n["name"]}
+        return None
+
+    def available_name(self, parent, name):
+        names = {n["name"] for n in self.nodes.values()
+                 if n["parent"] == parent and n["kind"] != "pending" and not n.get("expires")}
+        stem, dot, ext = name.rpartition(".")
+        if not stem or len(ext) > 32:
+            stem, dot, ext = name, "", ""
+        candidate, seq = name, 2
+        while candidate in names:
+            suffix = f" ({seq}){dot}{ext}"
+            candidate = stem[:255-len(suffix)] + suffix
+            seq += 1
+        return candidate
 
     def apply(self, action, body):
         if action == "list":
@@ -150,15 +209,27 @@ class Drive:
             name = body.get("name")
             require(isinstance(name, str) and 0 < len(name.strip()) <= 255 and
                     name.strip() not in (".", "..") and not re.search(r"[\x00-\x1f/\\]", name),
-                    "Choose a name of 1–255 characters without slashes.")
+                    "Choose a name of 1 to 255 characters without slashes.")
             name = name.strip()
         if action in ("folder", "upload"):
             self.destination(parent)
+            if action == "folder" and body.get("reuse") is True:
+                for existing in self.nodes.values():
+                    if (existing["kind"] == "folder" and not existing.get("expires")
+                            and existing["name"] == name and existing["parent"] == parent):
+                        return {"id": existing["id"]}
             node = dict(id=uuid.uuid4().hex, pk=self.pk, parent=parent,
                         kind="folder", name=name, modified=self.now)
             if action == "upload":
                 size = body.get("size")
                 require(type(size) is int and 0 <= size <= LIMIT, "Files must be 5 GB or smaller.")
+                if body.get("deduplicate") is True:
+                    digest = body.get("digest")
+                    require(digest is None or (isinstance(digest, str) and re.fullmatch("[a-f0-9]{32}", digest)))
+                    match = self.duplicate(parent, name, size, digest)
+                    if match:
+                        return match
+                    node["deduplicate"] = True
                 node.update(kind="pending", size=size, expires=self.now + DAY, original=parent, parent="")
                 # The browser supplies Content-Length. Signing it prevents larger uploads.
                 url = s3.generate_presigned_url("put_object", Params={
@@ -173,18 +244,43 @@ class Drive:
         item = body.get("id")
         require(isinstance(item, str) and item in self.nodes, "Item unavailable.", 404)
         node = self.nodes[item]
+        if action == "delete":
+            require(node["kind"] != "pending" and node.get("expires") and not node.get("purging"),
+                    "Only items in the recycle bin can be permanently deleted.", 409)
+            require(body.get("confirm") is True and body.get("expires") == node["expires"],
+                    "Refresh the recycle bin and confirm the deletion again.", 409)
+            # Persist the irreversible decision before removing any S3 versions.
+            # Scheduled cleanup resumes if the request is interrupted.
+            node.update(expires=self.now, purging=True)
+            self.save(node)
+            self.remove_trees({item}, deadline=time.monotonic() + 15)
+            return {"deleting": item in self.nodes}
+        if action == "complete" and node["kind"] == "file" and self.visible(item):
+            return {"name": node["name"]}
         if action in ("restore", "complete"):
             pending = action == "complete"
             require(not node.get("purging") and node.get("expires", 0) > self.now
                     and (node["kind"] == "pending") == pending,
                     "This item is no longer available.", 409)
             original = node.pop("original")
+            if pending:
+                self.destination(original)
             node["parent"] = original if original in self.nodes and self.visible(original) else ""
             del node["expires"]
             if pending:
                 obj = s3.head_object(Bucket=BUCKET, Key=self.key(node))
                 require(obj["ContentLength"] == node["size"], "Upload incomplete.", 409)
-                node.update(kind="file", version=obj["VersionId"])
+                etag = obj["ETag"].strip('"')
+                if node.pop("deduplicate", False):
+                    # Another tab may have finished a matching upload during the PUT.
+                    match = self.duplicate(node["parent"], node["name"], node["size"], etag)
+                    if match:
+                        # The persisted pending record expires with other abandoned PUTs.
+                        return match
+                    new_name = self.available_name(node["parent"], node["name"])
+                    if new_name != node["name"]:
+                        node["sourceName"], node["name"] = node["name"], new_name
+                node.update(kind="file", version=obj["VersionId"], etag=etag)
         else:
             require(self.visible(item), "Item unavailable.", 404)
             if action in ("download", "preview"):
@@ -200,6 +296,11 @@ class Drive:
                     "ResponseCacheControl": "private, no-store",
                 }, ExpiresIn=300)
                 return {"url": url, "mime": mime}
+            if action == "star":
+                require(type(body.get("starred")) is bool)
+                node["starred"] = body["starred"]
+                self.save(node)
+                return {}
             if action == "trash":
                 node.update(expires=self.now + 30 * DAY, original=node["parent"], parent="")
             elif action == "move":
@@ -207,11 +308,12 @@ class Drive:
                 node["parent"] = parent
             elif action == "rename":
                 node["name"] = name
+                node.pop("sourceName", None)
             else:
                 raise Problem(400, "Unknown action.")
         node["modified"] = self.now
         self.save(node)
-        return {}
+        return {"name": node["name"]} if action == "complete" else {}
 
     def purge(self):
         # Expired roots cannot be restored. Delete children first so retries are safe.
@@ -224,7 +326,12 @@ class Drive:
             if not self.nodes[item].get("purging"):
                 self.nodes[item]["purging"] = True
                 self.save(self.nodes[item])
+        self.remove_trees(expired)
+
+    def remove_trees(self, expired, deadline=None):
         for item in sorted(self.nodes, key=lambda i: len(self.ancestors(i)), reverse=True):
+            if deadline and time.monotonic() >= deadline:
+                return
             if expired.isdisjoint(self.ancestors(item)):
                 continue
             node = self.nodes[item]
@@ -238,6 +345,7 @@ class Drive:
                 else:
                     s3.delete_object(Bucket=BUCKET, Key=key, VersionId=node["version"])
             self.save(node, remove=True)
+            del self.nodes[item]
 
 
 def dispatch(email, body):
@@ -253,6 +361,9 @@ def dispatch(email, body):
                               ExpressionAttributeValues={":e": enabled})
         return {"users": [{"email": u["id"], "enabled": u["enabled"]} for u in records(USERS)]}
     owner = gmail(body.get("owner") or email)
+    if action in ("report", "history"):
+        require(owner == email, "Access denied.", 403)
+        return upload_history(email, body)
     if owner != email:
         require(admin and action in ("list", "preview", "download") and get(USERS, owner),
                 "Access denied.", 403)
@@ -263,14 +374,18 @@ def handler(event, context):
     if event.get("source") == "aws.events":
         for owner in [ADMIN] + [u["id"] for u in records(USERS)]:
             Drive(owner).purge()
+            for part in records("uploads#" + owner):
+                if part["expires"] <= time.time():
+                    table.delete_item(Key={"pk": part["pk"], "id": part["id"]})
         return
     try:
         claims = event.get("requestContext", {}).get("authorizer", {}).get("jwt", {}).get("claims", {})
         email = authorize(claims)
         raw = event.get("body") or ""
-        require(len(raw) < 8192 and not event.get("isBase64Encoded"))
+        require(len(raw) < 65536 and not event.get("isBase64Encoded"))
         body = json.loads(raw)
         require(isinstance(body, dict))
+        require(len(raw) < 8192 or body.get("action") == "report")
         status, result = 200, dispatch(email, body)
     except Problem as error:
         status, result = error.status, {"error": error.message}

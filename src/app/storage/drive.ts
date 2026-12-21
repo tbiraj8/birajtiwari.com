@@ -6,6 +6,8 @@ export interface Entry {
   parent: string;
   modified: number;
   expires?: number;
+  starred?: boolean;
+  sourceName?: string;
 }
 
 export interface Member { email: string; enabled: boolean }
@@ -35,6 +37,12 @@ export class Drive {
   private bucket = '';
   private expiry?: number;
   private abort = new AbortController();
+  private channel?: BroadcastChannel;
+  private session = '';
+  private verified = false;
+  private expiresAt = 0;
+
+  get signal() { return this.abort.signal; }
 
   constructor(private ended: () => void) {}
 
@@ -57,22 +65,51 @@ export class Drive {
       });
     }
     const google = window.google!.accounts.id;
+    const signIn = (credential: string, session: string) => {
+      if (this.token) return;
+      // This timer only clears the UI. The API verifies every credential and allowlist entry.
+      const payload = credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      this.expiresAt = JSON.parse(atob(payload)).exp * 1000;
+      if (!(this.expiresAt > Date.now())) return;
+      this.token = credential;
+      this.session = session;
+      this.abort = new AbortController();
+      this.expiry = window.setTimeout(() => this.logout(false), this.expiresAt - Date.now());
+      signedIn();
+    };
     google.initialize({
       client_id: config.clientId,
-      callback: ({ credential }) => {
-        // The expiry timer clears the UI. API Gateway independently verifies the token.
-        const payload = credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-        this.token = credential;
-        this.abort = new AbortController();
-        clearTimeout(this.expiry);
-        this.expiry = window.setTimeout(() => this.logout(), JSON.parse(atob(payload)).exp * 1000 - Date.now());
-        signedIn();
-      }
+      callback: ({ credential }) => signIn(credential, crypto.randomUUID())
     });
     google.renderButton(target, { theme: 'outline', size: 'large', shape: 'pill', text: 'signin_with' });
+    // Only an already verified tab responds. No token is written to disk.
+    if (typeof BroadcastChannel !== 'undefined') {
+      const channel = this.channel = new BroadcastChannel('biraj-storage-' + config.clientId);
+      const request = crypto.randomUUID();
+      const until = Date.now() + 3000;
+      channel.onmessage = ({ data }) => {
+        if (data?.type === 'request' && this.verified && this.expiresAt > Date.now()) {
+          channel.postMessage({ type: 'session', request: data.request, token: this.token, session: this.session });
+        } else if (data?.type === 'session' && data.request === request && Date.now() < until && !this.abort.signal.aborted) {
+          signIn(data.token, data.session);
+        } else if (data?.type === 'logout' && this.session && this.session === data.session) {
+          this.logout(false);
+        }
+      };
+      channel.postMessage({ type: 'request', request });
+    }
   }
 
-  logout() {
+  destroy() {
+    this.channel?.close();
+    this.channel = undefined;
+    this.logout(false);
+  }
+
+  logout(notify = true) {
+    if (notify && this.session) this.channel?.postMessage({ type: 'logout', session: this.session });
+    this.session = '';
+    this.verified = false;
     clearTimeout(this.expiry);
     this.abort.abort();
     this.token = '';
@@ -80,12 +117,15 @@ export class Drive {
     this.ended();
   }
 
-  async call<T>(action: string, fields: object = {}): Promise<T> {
+  async call<T>(action: string, fields: object = {}, attempt = 0): Promise<T> {
+    const signal = this.signal;
+    signal.throwIfAborted();
     const response = await fetch(this.endpoint, {
-      method: 'POST', signal: this.abort.signal,
+      method: 'POST', signal,
       headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ action, ...fields })
     });
+    signal.throwIfAborted();
     if (response.status === 401 || response.status === 403) {
       // Logout cancels the response body, so handle authorization from the status alone.
       this.logout();
@@ -94,6 +134,12 @@ export class Drive {
         : 'You are not authorized to access File Storage. Please sign in again or contact the site owner for access.');
     }
     const result = await response.json();
+    if (attempt < 4 && (response.status === 429 ||
+        (response.status === 409 && result.error?.startsWith('Drive changed')))) {
+      await new Promise(resolve => setTimeout(resolve, 200 * 2 ** attempt + Math.random() * 150));
+      signal.throwIfAborted();
+      return this.call<T>(action, fields, attempt + 1);
+    }
     if (!response.ok) throw new Error(result.error || 'Please sign in again or retry.');
     if (result.url && new URL(result.url).origin !== this.bucket) throw new Error('Unexpected storage URL.');
     return result;
@@ -108,30 +154,8 @@ export class Drive {
       page.items.push(...next.items);
       page.more = next.more;
     }
+    this.verified = true;
     return page;
   }
 
-  async upload(file: File, parent: string, progress: (percent: number) => void) {
-    if (file.size > 5_000_000_000) throw new Error(file.name + ' exceeds the 5 GB limit.');
-    const { id, url } = await this.call<{ id: string; url: string }>('upload', {
-      parent, name: file.name, size: file.size
-    });
-    const signal = this.abort.signal;
-    await new Promise<void>((resolve, reject) => {
-      const request = new XMLHttpRequest();
-      const cancel = () => request.abort();
-      request.open('PUT', url);
-      request.setRequestHeader('Content-Type', 'application/octet-stream');
-      request.setRequestHeader('If-None-Match', '*');
-      request.upload.onprogress = e => progress(Math.round(e.loaded / Math.max(file.size, 1) * 100));
-      request.onloadend = () => {
-        signal.removeEventListener('abort', cancel);
-        if (request.status === 200) resolve();
-        else reject(new Error('Upload failed for ' + file.name + '. Please retry.'));
-      };
-      signal.addEventListener('abort', cancel);
-      request.send(file);
-    });
-    await this.call('complete', { id });
-  }
 }

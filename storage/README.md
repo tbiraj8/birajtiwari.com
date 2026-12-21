@@ -11,7 +11,37 @@ the subject and files. Reapproval restores access to that same account.
 Every user edits their own drive. The administrator can browse other drives,
 see their bin entries, preview active files and download them. The admin cannot
 edit another drive through the application. There are no public sharing links.
-The web client keeps credentials in memory and requires sign-in after refresh.
+The web client keeps the Google credential in memory. It does not store a
+login cookie or write the token to local storage. A new tab requests the
+active session over a same-origin BroadcastChannel. After a successful list,
+an open tab can answer until the Google token expires. The new tab must still
+pass API and allowlist checks. Explicit sign-out clears tabs sharing that
+session. Closing the last tab or refreshing it alone requires signing in again.
+
+## Working with batches
+
+- Up to four files transfer in parallel. Keep the tab open through the upload
+  summary. Cancel remaining stops queued and in-flight transfers. Completed
+  transfers are finalized, including any already being committed.
+- Retry unfinished resubmits failed or cancelled files while this tab still has
+  them. In a new session, select the same folder or files in the same location.
+  An interrupted individual file starts again from the beginning.
+- Folder uploads reuse matching paths. If the name and size match an existing
+  file, the client compares a streaming checksum with the stored S3 ETag.
+  This comparison is for accidental duplicate detection only. It relies on
+  [single PUT uploads using SSE-S3](https://docs.aws.amazon.com/AmazonS3/latest/API/API_Object.html).
+  Revisit the comparison before switching to multipart uploads or SSE-KMS.
+  Different contents get a numbered filename. A second download request for
+  the same item in the same tab prompts for confirmation. The browser does
+  not tell the app whether an earlier download finished.
+- After processing a batch, the app saves file paths, statuses and details in
+  the owner's private upload history for 30 days. These records can outlive
+  deleted files. Closing the tab or losing authorization before the report
+  is saved can leave the report incomplete.
+- Starred tracks favorites. Recent shows files modified in the past 30 days.
+  Delete forever requires confirmation on a top-level recycle-bin item.
+  It prevents restore immediately and removes the stored object versions
+  child-first. Daily cleanup resumes any unfinished deletions.
 
 ## Configure Google
 

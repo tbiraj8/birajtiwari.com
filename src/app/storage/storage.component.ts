@@ -1,12 +1,13 @@
-import { Component, ElementRef, NgZone, ViewChild, inject, OnInit, OnDestroy } from '@angular/core';
+import { Component, ElementRef, NgZone, ViewChild, inject, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer } from '@angular/platform-browser';
 import { Drive, Entry, Listing, Member } from './drive';
 import { inlineExtensions, localPreview, Preview } from './preview';
+import { ReportPage, summary, UploadBatch, UploadResult } from './uploads';
 
-type Panel = 'files' | 'bin' | 'people';
-type Action = 'New folder' | 'Rename' | 'Move' | 'Move to bin' | 'Revoke access' | 'Preview';
+type Panel = 'files' | 'bin' | 'people' | 'history' | 'starred' | 'recent';
+type Action = 'New folder' | 'Rename' | 'Move' | 'Move to bin' | 'Revoke access' | 'Preview' | 'Delete forever';
 
 @Component({
   selector: 'app-storage',
@@ -19,13 +20,18 @@ export class StorageComponent implements OnInit, OnDestroy {
   @ViewChild('modal', { static: true }) modal!: ElementRef<HTMLDialogElement>;
   private zone = inject(NgZone);
   private sanitizer = inject(DomSanitizer);
-  private drive = new Drive(() => {
+  private downloads = new Set<string>();
+  private drive = new Drive(() => this.zone.run(() => {
     this.close();
+    this.downloads.clear();
     this.data = undefined;
     this.members = [];
+    this.batch = undefined;
+    this.reports = [];
+    this.notice = '';
     this.reset('files');
     this.invite = '';
-  });
+  }));
 
   data?: Listing;
   members: Member[] = [];
@@ -37,7 +43,30 @@ export class StorageComponent implements OnInit, OnDestroy {
   invite = '';
   busy = false;
   error = '';
-  progress = '';
+  batch?: UploadBatch;
+  reports: { date: number; rows: UploadResult[]; counts: ReturnType<typeof summary> }[] = [];
+  sort = 'name';
+  notice = '';
+  resultFilter = '';
+  readonly outcomes = ['uploaded', 'skipped', 'failed', 'cancelled'] as const;
+  private readonly labels = {
+    files: 'My files', bin: 'Recycle bin', starred: 'Starred', recent: 'Recent',
+    people: 'Access', history: 'Upload history'
+  };
+
+  get heading() { return this.labels[this.panel]; }
+  get uploadCounts() { return summary(this.batch?.rows || []); }
+  get resultRows() {
+    return this.batch?.rows.filter(row => !this.resultFilter || row.status === this.resultFilter);
+  }
+
+  @HostListener('window:beforeunload', ['$event'])
+  warnOnLeave(event: BeforeUnloadEvent) {
+    if (this.batch?.running) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  }
   action?: Action;
   selected?: Entry;
   revoke = '';
@@ -50,7 +79,7 @@ export class StorageComponent implements OnInit, OnDestroy {
       this.zone.run(() => this.run(() => this.load('')))));
   }
 
-  ngOnDestroy() { this.logout(); }
+  ngOnDestroy() { this.drive.destroy(); }
   logout() { this.drive.logout(); this.error = ''; }
 
   async run(task: () => Promise<void>) {
@@ -62,17 +91,26 @@ export class StorageComponent implements OnInit, OnDestroy {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       this.error = err instanceof Error ? err.message : 'Please retry.';
     }
-    finally { this.busy = false; this.progress = ''; }
+    finally { this.busy = false; }
   }
 
   get mine() { return this.data?.email === this.data?.owner; }
   get editable() { return this.mine && this.panel === 'files'; }
   get entries() {
     const query = this.search.trim().toLowerCase();
-    return (this.data?.items ?? []).filter(item =>
-      (this.panel === 'bin' ? !!item.expires : !item.expires && (!!query || item.parent === this.parent))
-      && item.name.toLowerCase().includes(query)
-    ).sort((a, b) => b.kind.localeCompare(a.kind) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+    const recent = Date.now() / 1000 - 30 * 86400;
+    return (this.data?.items ?? []).filter(item => {
+      if (!item.name.toLowerCase().includes(query)) return false;
+      if (this.panel === 'bin') return !!item.expires;
+      if (item.expires) return false;
+      if (this.panel === 'starred') return item.starred;
+      if (this.panel === 'recent') return item.kind === 'file' && item.modified >= recent;
+      return !!query || item.parent === this.parent;
+    }).sort((a, b) => {
+      if (this.sort === 'date') return b.modified - a.modified;
+      if (this.sort === 'size') return (b.size || 0) - (a.size || 0);
+      return b.kind.localeCompare(a.kind) || a.name.localeCompare(b.name, undefined, { numeric: true });
+    });
   }
 
   path(id: string) {
@@ -113,7 +151,9 @@ export class StorageComponent implements OnInit, OnDestroy {
   }
 
   reset(panel: Panel, parent = '') {
+    if (panel !== this.panel) this.sort = panel === 'recent' ? 'date' : 'name';
     this.panel = panel;
+    this.notice = '';
     this.parent = parent;
     this.search = '';
     this.error = '';
@@ -122,6 +162,7 @@ export class StorageComponent implements OnInit, OnDestroy {
   show(panel: Panel, owner = '') {
     void this.run(async () => {
       if (panel === 'people') await this.users();
+      else if (panel === 'history') await this.history();
       else await this.load(owner);
       this.reset(panel);
     });
@@ -129,6 +170,24 @@ export class StorageComponent implements OnInit, OnDestroy {
 
   refresh() {
     void this.run(() => this.panel === 'people' ? this.users() : this.load());
+  }
+
+  private async history() {
+    const byBatch = new Map<string, UploadResult[]>();
+    let cursor: string | undefined;
+    do {
+      const page: ReportPage = await this.drive.call('history', { cursor });
+      for (const { batch, rows } of page.parts) {
+        const items = byBatch.get(batch) || [];
+        // The API reads the newest part first.
+        items.unshift(...rows);
+        byBatch.set(batch, items);
+      }
+      cursor = page.cursor;
+    } while (cursor);
+    this.reports = Array.from(byBatch, ([id, rows]) => ({
+      date: Number(id.slice(0, 13)), rows, counts: summary(rows)
+    }));
   }
 
   private async users(email = '', enabled = false) {
@@ -164,6 +223,9 @@ export class StorageComponent implements OnInit, OnDestroy {
       case 'New folder': this.mutate('folder', { name, parent: this.parent }); break;
       case 'Rename': this.mutate('rename', { name, id }); break;
       case 'Move': this.mutate('move', { parent: this.value, id }); break;
+      case 'Delete forever':
+        this.mutate('delete', { id, confirm: true, expires: this.selected!.expires });
+        break;
       case 'Move to bin': this.mutate('trash', { id }); break;
       case 'Revoke access': void this.run(async () => { await this.users(this.revoke); this.close(); }); break;
     }
@@ -171,7 +233,9 @@ export class StorageComponent implements OnInit, OnDestroy {
 
   mutate(action: string, fields: object) {
     void this.run(async () => {
-      await this.drive.call(action, fields);
+      const result = await this.drive.call<{ deleting?: boolean }>(action, fields);
+      this.notice = action === 'delete'
+        ? (result.deleting ? 'Deletion is continuing in the background.' : 'Permanently deleted.') : '';
       this.close();
       await this.load();
     });
@@ -208,12 +272,15 @@ export class StorageComponent implements OnInit, OnDestroy {
   }
 
   download(item: Entry) {
+    if (this.downloads.has(item.id) &&
+        !window.confirm('You already requested “' + item.name + '” in this tab. Download it again?')) return;
     void this.run(async () => {
       const { url } = await this.drive.call<{ url: string }>('download', { id: item.id, owner: this.data!.owner });
       const link = document.createElement('a');
       link.href = url;
       link.rel = 'noreferrer';
       link.click();
+      this.downloads.add(item.id);
     });
   }
 
@@ -224,31 +291,23 @@ export class StorageComponent implements OnInit, OnDestroy {
   }
 
   upload(files: FileList | null) {
-    if (!files?.length || !this.editable) return;
-    const queue = Array.from(files);
-    const root = this.parent;
-    void this.run(async () => {
-      const folders = new Map<string, string>();
-      try {
-        for (const [index, file] of queue.entries()) {
-          let parent = root;
-          let path = '';
-          for (const name of file.webkitRelativePath.split('/').slice(0, -1)) {
-            path += '/' + name;
-            if (!folders.has(path)) {
-              const result = await this.drive.call<{ id: string }>('folder', { name, parent });
-              folders.set(path, result.id);
-            }
-            parent = folders.get(path)!;
-          }
-          const report = (percent: number) => this.progress =
-            (index + 1) + ' of ' + queue.length + ' · ' + file.name + ' · ' + percent + '%';
-          report(0);
-          await this.drive.upload(file, parent, report);
-        }
-      } finally {
-        if (this.data) await this.load();
-      }
-    });
+    if (!files?.length || !this.editable || this.busy || this.batch?.running) return;
+    void this.startBatch(Array.from(files), this.parent);
+  }
+
+  retry() {
+    const last = this.batch;
+    if (!last || last.running) return;
+    const files = last.rows.filter(row => row.status === 'failed' || row.status === 'cancelled');
+    if (files.length) void this.startBatch(files.map(row => row.file), last.root);
+  }
+
+  private async startBatch(files: File[], root: string) {
+    this.error = this.notice = this.resultFilter = '';
+    const batch = this.batch = new UploadBatch(this.drive, files, root);
+    await batch.start();
+    if (!this.data || batch !== this.batch) return;
+    if (this.panel === 'history') this.show('history');
+    else if (this.mine && this.panel !== 'people') this.refresh();
   }
 }
