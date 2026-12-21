@@ -74,7 +74,14 @@
     <form (ngSubmit)="onSubmit(contactForm)" #contactForm="ngForm" class="contact-form">
       <div class="form-row"><div><label for="contact-name">Your name</label><input id="contact-name" name="name" [(ngModel)]="formData.name" autocomplete="name" placeholder="Alex Taylor" required maxlength="100"></div><div><label for="contact-email">Email address</label><input id="contact-email" type="email" name="email" [(ngModel)]="formData.email" autocomplete="email" placeholder="alex&#64;example.com" required email maxlength="254"></div></div>
       <label for="contact-message">What's on your mind?</label><textarea id="contact-message" name="message" [(ngModel)]="formData.message" rows="5" placeholder="Tell me a little about it…" required maxlength="5000"></textarea>
-      <button class="button button-primary" type="submit" [disabled]="isLoading || contactForm.invalid">{{ isLoading ? 'Sending…' : 'Send message' }} <span aria-hidden="true">↗</span></button>
+      <div class="contact-trap" aria-hidden="true">
+        <label>Leave empty<input type="text" name="website" autocomplete="off" tabindex="-1" [(ngModel)]="formData.website"></label>
+      </div>
+      <div #challenge></div>
+      <p class="privacy">To prevent spam, we log your IP address, browser information and submission outcome for 30 days.
+        @if (siteKey) { Cloudflare Turnstile verifies this form. }
+      </p>
+      <button class="button button-primary" type="submit" [disabled]="isLoading || contactForm.invalid || (siteKey && !token)">{{ isLoading ? 'Sending…' : 'Send message' }} <span aria-hidden="true">↗</span></button>
       <p class="form-feedback" role="status" aria-live="polite">{{ feedback }}</p>
     </form>
   </section>

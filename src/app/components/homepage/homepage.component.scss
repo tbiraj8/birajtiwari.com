@@ -78,3 +78,7 @@ textarea { resize:vertical; }
 }
 @media (max-width:600px) { .hero-actions { gap:20px; } .hero-actions .button { width:100%; } }
 @media (prefers-reduced-motion:reduce) { .button { transition:none; } }
+
+.contact-trap { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.privacy { font-size:.75rem; color:var(--muted); }
+.form-feedback { overflow-wrap:anywhere; }
