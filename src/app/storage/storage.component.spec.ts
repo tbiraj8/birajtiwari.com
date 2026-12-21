@@ -18,7 +18,7 @@ describe('File Storage', () => {
     const first = {kind:'file' as const, name:'A.jpg', id:'a', parent:'', modified:1700000000, size:2000000};
     const second = {...first, name:'B.jpg', id:'b'};
     const folder = {...first, id:'folder', kind:'folder' as const, name:'Photos', size:undefined};
-    c.data = {admin:false, owner:'me', email:'me', more:false, revision:1, bytes:7000000, binBytes:1000000,
+    c.data = {admin:false, quota:0, owner:'me', email:'me', more:false, revision:1, bytes:7000000, binBytes:1000000,
       items:[first, second, folder, {...first,id:'nested',parent:'folder'}, {...first,id:'trash',expires:42,size:1000000}]};
     result.fixture.detectChanges();
     return {...result,c,first,second};
@@ -142,6 +142,19 @@ describe('File Storage', () => {
     c.data = {...c.data!, items:[]};
     expect(c.path('folder')).toEqual([]);
     expect(c.entries).toEqual([]);
+  });
+
+  it('keeps the drive usable during a rolling backend deployment', async () => {
+    const {c,fixture} = await sample();
+    c.data = {...c.data!,quota:undefined};
+    c.grid = true;
+    c.checked.add('a');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('main').textContent).not.toContain('Access history');
+    expect(fixture.nativeElement.querySelector('main').textContent).not.toContain('Thumbnails');
+    c.copy();
+    expect(c.clipboard).toEqual([]);
+    expect(c.entries.length).toBe(3);
   });
 
   for (const status of [401, 403]) {

@@ -236,6 +236,8 @@ export class StorageComponent implements OnInit, OnDestroy {
   }
 
   get mine() { return this.data?.email === this.data?.owner; }
+  // The quota field (including zero) arrived with copy, access history and path-based reads.
+  get upgradedDrive() { return this.data?.quota !== undefined; }
   get editable() { return this.mine && this.panel === 'files'; }
   private catalog?: {page:Listing; byId:Map<string,Entry>; byParent:Map<string,Entry[]>};
   private get index() {
@@ -337,7 +339,10 @@ export class StorageComponent implements OnInit, OnDestroy {
       this.groups = [];
       this.duplicatesRevision = -1;
     }
-    if (this.data?.owner !== page.owner) this.thumbnails = false;
+    if (this.data?.owner !== page.owner || page.quota === undefined) {
+      this.thumbnails = false;
+      this.clipboard = [];
+    }
     this.data = page;
     if (!this.data.items.some(i => i.id === this.parent && !i.expires)) this.parent = '';
     if (finished) this.notice = 'Background deletion complete.';
@@ -597,7 +602,7 @@ export class StorageComponent implements OnInit, OnDestroy {
   clipboard: string[] = [];
 
   copy() {
-    if (!this.editable || !this.data || !this.checked.size) return;
+    if (!this.upgradedDrive || !this.editable || !this.data || !this.checked.size) return;
     this.clipboard = roots(this.data.items, this.selection).map(i => i.id);
     this.checked.clear();
   }
@@ -673,7 +678,7 @@ export class StorageComponent implements OnInit, OnDestroy {
         (event.target as HTMLElement)?.closest?.('input,select,textarea,[contenteditable]')) return;
     if (event.key === 'Escape') this.checked.clear();
     if (event.ctrlKey || event.metaKey) {
-      if (event.key.toLowerCase() === 'c' && this.checked.size && !window.getSelection()?.toString()) {
+      if (this.upgradedDrive && event.key.toLowerCase() === 'c' && this.checked.size && !window.getSelection()?.toString()) {
         event.preventDefault();
         this.copy();
       }

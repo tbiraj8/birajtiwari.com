@@ -20,7 +20,7 @@
     <div #google class="google"></div>
     @if (busy) { <p role="status">Connecting…</p> }
     @if (error) { <div class="notice" role="alert">{{ error }}</div> }
-    <small>Only you and the site administrator can view your files. Access history records administrator visits and file link requests for 30 days.</small>
+    <small>Only you and the site administrator can view your files. When available, access history records administrator visits and file link requests for 30 days.</small>
   </div>
 </section>
 
@@ -34,7 +34,9 @@
         @if (mine) {
           <button [class.current]="panel === 'duplicates'" (click)="scan()" [disabled]="busy || scanning"><i class="fas fa-clone"></i> Duplicates</button>
         }
-        <button [class.current]="panel === 'audit'" (click)="show('audit')"><i class="fas fa-clock-rotate-left"></i> Access history</button>
+        @if (upgradedDrive) {
+          <button [class.current]="panel === 'audit'" (click)="show('audit')"><i class="fas fa-clock-rotate-left"></i> Access history</button>
+        }
         <button [class.current]="panel === 'history'" (click)="show('history')"><i class="fas fa-arrow-up-from-bracket"></i> Upload history</button>
         <button [class.current]="panel === 'bin' && mine" (click)="show('bin')"><i class="fas fa-trash-can"></i> Recycle bin</button>
         @if (data.admin) {
@@ -47,7 +49,7 @@
           @if (data.reserved) { <br>{{ size(data.reserved) }} reserved for unfinished transfers }
           @if (data.binBytes) { <br>Includes {{ size(data.binBytes) }} in the recycle bin }
         </small>
-        @if (!mine && data.admin) {
+        @if (upgradedDrive && !mine && data.admin) {
           <button (click)="ask('Set storage limit')" [disabled]="busy">Set storage limit</button>
         }
         @if (breakdown; as stats) {
@@ -213,7 +215,7 @@
         @if (panel !== 'duplicates') {
           <div class="bar">
             <input type="search" (ngModelChange)="checked.clear()" [(ngModel)]="search" aria-label="Search files" placeholder="Search files and folders">
-            @if (grid && panel !== 'bin') {
+            @if (upgradedDrive && grid && panel !== 'bin') {
               <label><input type="checkbox" [(ngModel)]="thumbnails"> Thumbnails · loads originals up to 8 MiB</label>
             }
             <select class="sort" [(ngModel)]="sort" aria-label="Sort files">
@@ -299,7 +301,7 @@
               } @else {
                 <button (click)="zip()">Download ZIP</button>
                 @if (mine) {
-                  @if (editable) { <button (click)="copy()" [disabled]="busy || pending.size > 0">Copy</button> }
+                  @if (upgradedDrive && editable) { <button (click)="copy()" [disabled]="busy || pending.size > 0">Copy</button> }
                   <button (click)="askBulk('Move')" [disabled]="busy || pending.size > 0">Move selected</button>
                   <button (click)="askBulk('Move to bin')" [disabled]="busy || pending.size > 0">Move selected to bin</button>
                 }
